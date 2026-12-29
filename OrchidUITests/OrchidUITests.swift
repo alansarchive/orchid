@@ -37,17 +37,15 @@ final class OrchidUITests: XCTestCase {
         shot("c3-pulled-shut")
         XCTAssertTrue(block("Keep me").exists, "CHECK pulling the panel shut keeps the typed event")
     }
-    func test4EnterTwice() {
-        launch(["-tasks", "NO"]); key("t")
-        let e = block("Concert"); print("CHECK concert", e.exists)
-        if e.exists { e.click(); sleep(1); shot("c4-open"); app.typeKey(.escape, modifierFlags: []); sleep(1); key("\r"); shot("c4-enter-once"); key("\r"); shot("c4-enter-twice") }
-    }
-    func test5BracketsInDay() {
-        launch(); key("t"); key(" "); key("]"); shot("c5-day-next")
-    }
-    func test6RelaunchInPresent() {
-        launch(["-presenting", "YES"]); shot("c6-present-start")
-        app.typeKey("s", modifierFlags: .command); sleep(1); app.typeKey("m", modifierFlags: []); sleep(1); app.typeKey(" ", modifierFlags: []); sleep(2); shot("c6-after-keys")
+    func test4Looks() {
+        launch(); key("t"); shot("d1-week3")
+        let edge = app.descendants(matching: .any)["Resize the panel"].firstMatch
+        if edge.exists { edge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).hover(); usleep(500_000); shot("d2-edge") }
+        at(0.037, 0.80).hover(); usleep(500_000); shot("d3-side-hover")
+        key("s"); shot("d4-week7")
+        at(0.5, 0.4).hover(); at(0.5, 0.4).scroll(byDeltaX: -150, deltaY: 0); shot("d5-swiping"); sleep(1); shot("d6-settled")
+        at(0.998, 0.5).hover(); usleep(500_000); shot("d7-right-edge")
+        key("t"); key(" "); shot("d8-day"); key("t"); key("m"); shot("d9-month")
     }
     func test7SmallWindowAndHelp() {
         launch(); key("?"); shot("c7-help"); app.typeKey(.escape, modifierFlags: []); sleep(1)

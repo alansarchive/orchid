@@ -34,6 +34,21 @@ final class Bench: NSObject {
             for _ in 0..<5 { await measure("tasks panel", 0.32) { _ in model.toggleTasks() } }
             fflush(stdout); exit(0)
         }
+        if ProcessInfo.processInfo.arguments.contains("-views") {
+            for place in ["week", "open day", "month"] {
+                if place == "open day" { model.openDay(model.today) }
+                if place == "month" { model.closeDay(); try? await Task.sleep(for: .seconds(1)); model.show(.month) }
+                try? await Task.sleep(for: .seconds(1))
+                await measure("\(place): tasks panel", 0.32) { _ in model.toggleTasks() }
+                await measure("\(place): sidebar", 0.32) { _ in model.toggleSidebar() }
+                model.grid?.willResize()
+                await measure("\(place): dragging the edge", 0.4) { i in
+                    Task { for n in 0..<24 { model.resizePanel(i % 2 == 0 ? 300 + CGFloat(n) * 6 : 438 - CGFloat(n) * 6); try? await Task.sleep(for: .milliseconds(8)) } }
+                }
+                model.grid?.didResize()
+            }
+            fflush(stdout); exit(0)
+        }
         await measure("tasks panel", 0.32) { _ in model.toggleTasks() }
         await measure("sidebar", 0.32) { _ in model.toggleSidebar() }
         await measure("open and close a day", 0.34) { i in if i % 2 == 0 { model.openDay(model.today) } else { model.closeDay() } }
