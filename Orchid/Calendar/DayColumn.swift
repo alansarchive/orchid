@@ -48,13 +48,16 @@ final class DayColumn: FlippedView {
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
     override func accessibilityLabel() -> String? { Day.date(day).formatted(date: .complete, time: .omitted) }
+    /// Kept here because macOS doesn't hold on to the elements it is given.
+    private var spoken: [NSAccessibilityElement] = []
     override func accessibilityChildren() -> [Any]? {
-        blocks.map { b in
+        spoken = blocks.map { b in
             let r = rect(b)
             let e = NSAccessibilityElement.element(withRole: .button, frame: .zero, label: "\(b.title), \(Clock.range(b.start, b.end))", parent: self) as! NSAccessibilityElement
             e.setAccessibilityFrame(window?.convertToScreen(convert(r, to: nil)) ?? .zero)
             return e
         }
+        return spoken
     }
 
     override func draw(_ dirty: NSRect) {

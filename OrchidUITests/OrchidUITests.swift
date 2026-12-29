@@ -42,8 +42,9 @@ final class OrchidUITests: XCTestCase {
         app.typeText("Made by dragging"); sleep(1)
         app.typeKey(.return, modifierFlags: []); sleep(1)
         let made = block("Made by dragging")
-        XCTAssertTrue(made.waitForExistence(timeout: 5))
+        let found = made.waitForExistence(timeout: 5)
         shot("6-saved")
+        if !found { print("@@TREE\n" + app.debugDescription + "\n@@TREEEND"); return XCTFail("the new event isn't there") }
 
         let before = made.label
         made.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: at(0.30, 0.70)); sleep(1)

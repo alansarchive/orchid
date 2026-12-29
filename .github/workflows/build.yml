@@ -17,6 +17,7 @@ jobs:
           mkdir -p /tmp/shots
           xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 test > /tmp/log.txt 2>&1 && R=0 || R=$?
           grep -E "error:|\.swift.*warning:|BUILD|TEST|Test Case|xcodebuild:" /tmp/log.txt | sort -u | head -80
+          sed -n '/@@TREE$/,/@@TREEEND/p' /tmp/log.txt | cut -c1-180 | head -150
           exit $R
       - name: Pictures
         if: always()
