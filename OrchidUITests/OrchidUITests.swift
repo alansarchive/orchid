@@ -104,7 +104,7 @@ final class OrchidUITests: XCTestCase {
         XCTAssertTrue(place.waitForExistence(timeout: 5)); shot("12-place")
         place.click(); sleep(1)
         app.buttons["Add event"].click()
-        let send = app.buttons["Send email"].firstMatch
+        let send = app.windows.buttons["Send email"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5)); shot("13-ask")
         send.click(); sleep(2)
         XCTAssertTrue(block("Coffee").exists); shot("14-google")
@@ -113,7 +113,7 @@ final class OrchidUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: []); sleep(1)
         block("Team sync").click(); sleep(1)
         app.buttons["Delete (⌫)"].firstMatch.exists ? app.buttons["Delete (⌫)"].firstMatch.click() : app.buttons["Delete"].firstMatch.click()
-        let later = app.buttons["This and later ones"].firstMatch
+        let later = app.windows.buttons["This and later ones"].firstMatch
         XCTAssertTrue(later.waitForExistence(timeout: 5)); later.click(); sleep(2)
         XCTAssertFalse(block("Team sync").exists)
     }
