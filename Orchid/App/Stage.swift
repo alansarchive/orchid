@@ -6,7 +6,7 @@ import AppKit
 struct Stage: NSViewRepresentable {
     let model: AppModel
     // Read here so a change to any of them comes through `updateNSView`.
-    let revision: Int, selected: Int, sidebar: Bool, panel: Bool, width: CGFloat, view: MainView
+    let revision: Int, selected: Int, sidebar: Bool, panel: Bool, width: CGFloat, view: MainView, month: Int, day: Bool
 
     func makeNSView(context: Context) -> StageView { StageView(model: model) }
     func updateNSView(_ v: StageView, context: Context) { v.update(revision: revision, selected: selected) }
@@ -14,9 +14,16 @@ struct Stage: NSViewRepresentable {
 
 final class StageView: FlippedView {
     private let model: AppModel
-    private let grid: CalendarGrid
+    private let week: CalendarGrid, day: CalendarGrid
+    /// The grid that's in front, or on its way there.
+    private var grid: CalendarGrid { opened ? day : week }
+    private let dayCard = FlippedView(), veil = Veil()
+    private let close: Part
+    private var opened = false
+    private var flight = 0
     private let back = CardLayer(edge: false), rim = CardLayer(edge: true)
-    private let side: Part, month: Part, bar: Part, line: Part, note: Part, panel: Part
+    private let month: MonthGrid
+    private let side: Part, bar: Part, line: Part, note: Part, panel: Part
     private let panelBox = FlippedView()
     private let grip: PanelEdge
 
@@ -30,9 +37,10 @@ final class StageView: FlippedView {
 
     init(model: AppModel) {
         self.model = model
-        grid = CalendarGrid(model: model)
-        model.grid = grid
-        side = Part(Sidebar(model: model)); month = Part(MonthPart(model: model)); bar = Part.fitted(Toolbar(model: model))
+        week = CalendarGrid(model: model); day = CalendarGrid(model: model, isDay: true)
+        model.weekGrid = week; model.dayGrid = day
+        close = Part.fitted(CloseDay(model: model))
+        side = Part(Sidebar(model: model)); month = MonthGrid(model: model); bar = Part.fitted(Toolbar(model: model))
         line = Part.fitted(LinePart(model: model)); note = Part.fitted(NotePart(model: model)); panel = Part(RightPanel(model: model))
         grip = PanelEdge(model: model)
         super.init(frame: .zero)
@@ -40,8 +48,14 @@ final class StageView: FlippedView {
         panelBox.wantsLayer = true
         panelBox.layer?.cornerCurve = .continuous
         panelBox.addSubview(panel)
-        for v in [back, grid, month, rim, bar, line, note, panelBox, grip, side] as [NSView] { addSubview(v) }
-        for p in [bar, line, note] { p.resized = { [weak self] in self?.needsLayout = true } }
+        for v in [back, week, veil, dayCard, month, rim, bar, line, close, note, panelBox, grip, side] as [NSView] { addSubview(v) }
+        dayCard.wantsLayer = true
+        dayCard.layer?.backgroundColor = Theme.raised.cgColor
+        dayCard.layer?.cornerRadius = Theme.radius; dayCard.layer?.cornerCurve = .continuous
+        dayCard.layer?.shadowColor = .black; dayCard.layer?.shadowRadius = 30; dayCard.layer?.shadowOffset = CGSize(width: 0, height: 20)
+        dayCard.addSubview(day)
+        dayCard.isHidden = true; veil.isHidden = true; line.isHidden = true; close.isHidden = true
+        for p in [bar, line, note, close] { p.resized = { [weak self] in self?.needsLayout = true } }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -56,23 +70,32 @@ final class StageView: FlippedView {
     private func card(_ r: Room) -> NSRect { NSRect(x: r.left, y: Theme.gap, width: max(60, bounds.width - r.left - r.right), height: max(60, bounds.height - 2 * Theme.gap)) }
 
     func update(revision: Int, selected: Int) {
-        grid.alphaValue = model.view == .week ? 1 : 0
-        month.isHidden = model.view != .month
+        week.alphaValue = model.view == .week ? 1 : 0
+        let monthly = model.view == .month
+        if month.isHidden == monthly {
+            month.isHidden = !monthly
+            if monthly { month.frame = card(now) } else { month.close(); week.frame = card(now) }
+        }
+        if monthly { month.update(revision: revision) }
         let next = wanted
         if ready, next != goal {
-            if grid.resizing || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if week.resizing || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 stop(); goal = next; now = next; needsLayout = true
             } else {
                 goal = next; from = now; began = 0
                 tighten()
-                if card(goal).width != card(now).width { grid.willSlide(by: card(goal).width - card(now).width) }
+                if card(goal).width != card(now).width {
+                    if monthly { month.willSlide(to: card(goal).width) } else { grid.willSlide(by: card(goal).width - card(now).width) }
+                }
                 if link == nil {
                     link = displayLink(target: self, selector: #selector(step))
                     link?.add(to: .main, forMode: .common)
                 }
             }
         }
-        grid.update(revision: revision, selected: selected, toolbarWidth: bar.fit.width)
+        week.update(revision: revision, selected: selected, toolbarWidth: bar.fit.width)
+        if opened || model.dayOpen { day.update(revision: revision, selected: selected, toolbarWidth: 0) }
+        if model.dayOpen != opened { fly(open: model.dayOpen) }
         let isNew = model.draft?.isNew == true
         if isNew, !typing { startTyping(5) }
         typing = isNew
@@ -94,6 +117,74 @@ final class StageView: FlippedView {
         }
     }
 
+    // MARK: Opening a day
+
+    /// The day grows out of its own column as one card, over the week going soft and dark, and goes back the same way.
+    /// Only the finished card is moved, so nothing is worked out along the way.
+    private func fly(open: Bool) {
+        flight += 1
+        let mine = flight, c = card(now), still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || model.view != .week || !ready
+        for l in [dayCard.layer, day.layer, veil.layer] { l?.removeAllAnimations() }
+        opened = open
+        if open {
+            week.isHidden = false
+            dayCard.isHidden = false; veil.isHidden = false
+            dayCard.frame = c; day.frame = dayCard.bounds; veil.frame = c
+            day.update(revision: model.revision, selected: model.selected, toolbarWidth: 0)
+            day.open(model.selected, hours: week.hours)
+        } else {
+            week.isHidden = false; week.frame = c
+            week.layoutSubtreeIfNeeded()
+            week.reveal(model.selected, hours: day.hours)
+        }
+        bar.isHidden = open; line.isHidden = !open; close.isHidden = !open
+        arrange()
+
+        let done = { [weak self] in
+            guard let self, flight == mine else { return }
+            veil.isHidden = true; dayCard.isHidden = !open; week.isHidden = open
+            dayCard.layer?.shadowOpacity = 0
+            if !open { for l in [dayCard.layer, day.layer] { l?.removeAllAnimations() } }
+        }
+        if still { done(); return }
+
+        guard let card = dayCard.layer, let inner = day.layer, let soft = veil.layer else { done(); return }
+        let spot = week.place(of: model.selected), scale = max(0.02, spot.width / c.width), a = card.anchorPoint.x
+        // Heights are the same, so it only widens.
+        let small = CATransform3DScale(CATransform3DMakeTranslation(spot.x + a * spot.width - a * c.width, 0, 0), scale, 1, 1)
+        card.shadowPath = CGPath(roundedRect: dayCard.bounds, cornerWidth: Theme.radius, cornerHeight: Theme.radius, transform: nil)
+        CATransaction.begin(); CATransaction.setDisableActions(true); card.shadowOpacity = 0.45; CATransaction.commit()
+        func play(_ l: CALayer, _ key: String, _ values: [Any], _ times: [NSNumber]? = nil, _ length: CFTimeInterval, _ curve: CAMediaTimingFunction) {
+            let k = CAKeyframeAnimation(keyPath: key)
+            k.values = values; k.keyTimes = times; k.duration = length
+            k.timingFunctions = Array(repeating: curve, count: values.count - 1)
+            k.fillMode = .forwards; k.isRemovedOnCompletion = open
+            l.add(k, forKey: key)
+        }
+        CATransaction.begin()
+        CATransaction.setCompletionBlock(done)
+        if open {
+            play(card, "transform", [NSValue(caTransform3D: small), NSValue(caTransform3D: CATransform3DIdentity)], nil, 0.34, CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1))
+            play(inner, "opacity", [0, 0, 1], [0, 0.45, 1], 0.34, CAMediaTimingFunction(name: .easeOut))
+            play(soft, "opacity", [0, 1], nil, 0.22, CAMediaTimingFunction(name: .easeOut))
+        } else {
+            play(card, "transform", [NSValue(caTransform3D: CATransform3DIdentity), NSValue(caTransform3D: small)], nil, 0.24, CAMediaTimingFunction(controlPoints: 0.3, 0.8, 0.2, 1))
+            play(card, "opacity", [1, 1, 0], [0, 0.5, 1], 0.24, CAMediaTimingFunction(name: .linear))
+            play(inner, "opacity", [1, 0, 0], [0, 0.4, 1], 0.24, CAMediaTimingFunction(name: .easeOut))
+            play(soft, "opacity", [1, 0], nil, 0.2, CAMediaTimingFunction(name: .easeOut))
+        }
+        CATransaction.commit()
+        // The line, the cross or the toolbar drop in just after.
+        for v in open ? [line, close] : [bar] {
+            guard let l = v.layer else { continue }
+            let g = CAAnimationGroup(), o = CABasicAnimation(keyPath: "opacity"), y = CABasicAnimation(keyPath: "transform.translation.y")
+            o.fromValue = 0; o.toValue = 1; y.fromValue = -6; y.toValue = 0
+            g.animations = [o, y]; g.duration = 0.26; g.beginTime = l.convertTime(CACurrentMediaTime(), from: nil) + (open ? 0.12 : 0); g.fillMode = .backwards
+            g.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
+            l.add(g, forKey: "enter")
+        }
+    }
+
     @objc private func step(_ link: CADisplayLink) {
         if began == 0 { began = link.timestamp }
         let t = min(1, max(0, (link.targetTimestamp - began) / 0.3)), e = CGFloat(1 - pow(1 - t, 3.4))
@@ -107,7 +198,8 @@ final class StageView: FlippedView {
         link?.invalidate(); link = nil
         now = goal
         arrange()
-        grid.didSlide()
+        month.didSlide()
+        week.didSlide(); day.didSlide()
     }
 
     override func layout() {
@@ -116,7 +208,8 @@ final class StageView: FlippedView {
         if link == nil { goal = wanted; now = goal; tighten() }
         arrange()
         if ready == false { ready = true }
-        grid.update(revision: model.revision, selected: model.selected, toolbarWidth: bar.fit.width)
+        week.update(revision: model.revision, selected: model.selected, toolbarWidth: bar.fit.width)
+        if opened { day.update(revision: model.revision, selected: model.selected, toolbarWidth: 0) }
     }
 
     /// In a small window the toolbar leaves out its dates; the days carry them already.
@@ -138,10 +231,17 @@ final class StageView: FlippedView {
         put(side, NSRect(x: -(Theme.sidebar * out).rounded(), y: 0, width: Theme.sidebar, height: h))
         side.alphaValue = 1 - out
 
-        put(back, c); put(rim, c); put(grid, c)
+        put(back, c); put(rim, c)
+        // Only what's on screen has to follow along.
+        if link == nil || (month.isHidden && !week.isHidden) { put(week, c) }
+        put(veil, c); put(dayCard, c)
+        if !dayCard.isHidden { put(day, dayCard.bounds) }
         if !month.isHidden { put(month, c) }
         put(bar, NSRect(x: c.maxX - 8 - bar.fit.width, y: c.minY + 8, width: bar.fit.width, height: bar.fit.height))
-        put(line, NSRect(x: (c.midX - line.fit.width / 2).rounded(), y: c.maxY - 14 - line.fit.height, width: line.fit.width, height: line.fit.height))
+        put(close, NSRect(x: c.maxX - 14 - close.fit.width, y: c.minY + 8, width: close.fit.width, height: close.fit.height))
+        // Beside the date, or at the bottom when there's no room for it there.
+        let pill = opened ? day.place(of: model.selected).width : 0, room = c.width - GridMetrics.axis - pill - 88, low = room < line.fit.width + 8
+        put(line, NSRect(x: (low ? c.midX - line.fit.width / 2 : c.maxX - 62 - line.fit.width).rounded(), y: low ? c.maxY - 12 - line.fit.height : c.minY + 8, width: line.fit.width, height: line.fit.height))
         put(note, NSRect(x: (c.midX - note.fit.width / 2).rounded(), y: (c.midY - note.fit.height / 2).rounded(), width: note.fit.width, height: note.fit.height))
 
         let pw = max(now.panel, panelWidth), over = narrow && now.panel > 0
@@ -182,8 +282,28 @@ final class Part: NSHostingView<AnyView> {
     }
 }
 
-private struct MonthPart: View { let model: AppModel; var body: some View { if model.view == .month { MonthView(model: model).clipShape(.rect(cornerRadius: Theme.radius, style: .continuous)) } } }
 private struct LinePart: View { let model: AppModel; var body: some View { if model.dayOpen, model.view == .week { DayLine(model: model).fixedSize() } } }
+
+private struct CloseDay: View {
+    let model: AppModel
+    @State private var over = false
+    var body: some View {
+        Button { model.closeDay() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .medium)).foregroundStyle(over ? .white : Color.mute).frame(width: 40, height: 40).contentShape(.circle) }
+            .buttonStyle(.plain).focusable(false).onHover { over = $0 }.blueGlass(.circle)
+            .help("Back to the week (Space)").accessibilityLabel("Back to the week")
+    }
+}
+
+/// Softens and darkens the week while a day opens over it.
+private final class Veil: NSVisualEffectView {
+    init() {
+        super.init(frame: .zero)
+        material = .hudWindow; blendingMode = .withinWindow; state = .active; appearance = NSAppearance(named: .darkAqua)
+        wantsLayer = true
+        layer?.cornerRadius = Theme.radius; layer?.cornerCurve = .continuous; layer?.masksToBounds = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
 private struct NotePart: View { let model: AppModel; var body: some View { if model.access == .denied { AccessNote().fixedSize() } } }
 
 /// The card's back and shadow, or its thin edge.

@@ -20,8 +20,15 @@ final class OrchidUITests: XCTestCase {
     private func key(_ k: String) { app.typeKey(k, modifierFlags: []); sleep(1) }
     private func block(_ s: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", s)).firstMatch }
 
-    func test1TodayFromOpenDay() {
-        launch(); key("t"); shot("c1-week-before"); key(" "); shot("c1-day-open"); key("t"); sleep(1); shot("c1-after-T")
+    func test1Views() {
+        shot("1-week")
+        app.typeKey("m", modifierFlags: []); sleep(1); shot("2-month")
+        app.typeKey("]", modifierFlags: []); sleep(1); shot("2-next-month"); app.typeKey("[", modifierFlags: []); sleep(1)
+        app.typeKey("w", modifierFlags: []); sleep(1)
+        app.typeKey(" ", modifierFlags: []); usleep(120_000); shot("3-day-opening"); sleep(1); shot("3-day")
+        XCTAssertTrue(app.buttons["Back to the week"].exists)
+        app.typeKey(.escape, modifierFlags: []); sleep(1)
+        app.typeKey("s", modifierFlags: []); app.typeKey("s", modifierFlags: .command); sleep(1); shot("4-only-calendar")
     }
     func test2TodayFromMonth() {
         launch(); key("m"); key("t"); shot("c2-after-T")
@@ -37,15 +44,15 @@ final class OrchidUITests: XCTestCase {
         shot("c3-pulled-shut")
         XCTAssertTrue(block("Keep me").exists, "CHECK pulling the panel shut keeps the typed event")
     }
-    func test4Looks() {
-        launch(); key("t"); shot("d1-week3")
-        let edge = app.descendants(matching: .any)["Resize the panel"].firstMatch
-        if edge.exists { edge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).hover(); usleep(500_000); shot("d2-edge") }
-        at(0.037, 0.80).hover(); usleep(500_000); shot("d3-side-hover")
-        key("s"); shot("d4-week7")
-        at(0.5, 0.4).hover(); at(0.5, 0.4).scroll(byDeltaX: -150, deltaY: 0); shot("d5-swiping"); sleep(1); shot("d6-settled")
-        at(0.998, 0.5).hover(); usleep(500_000); shot("d7-right-edge")
-        key("t"); key(" "); shot("d8-day"); key("t"); key("m"); shot("d9-month")
+
+    func test6Playful() {
+        at(0.45, 0.50).scroll(byDeltaX: -40, deltaY: 0); shot("19-swiping"); sleep(2); shot("20-settled")
+        app.typeKey("t", modifierFlags: []); sleep(1)
+        at(0.278, 0.445).hover(); usleep(400_000); shot("21-owl")
+        app.typeKey("s", modifierFlags: []); sleep(1)
+        at(0.996, 0.5).hover(); usleep(500_000); shot("22-right-edge")
+        at(0.996, 0.5).click(); sleep(1); shot("23-week-panel")
+        at(0.037, 0.76).hover(); usleep(400_000); shot("24-tip")
     }
     func test7SmallWindowAndHelp() {
         launch(); key("?"); shot("c7-help"); app.typeKey(.escape, modifierFlags: []); sleep(1)

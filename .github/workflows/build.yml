@@ -21,6 +21,7 @@ jobs:
           cat /tmp/google.txt
           (D="build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta"; for n in 1 2; do "$D" -demo YES -bench YES -views YES > /tmp/bench.txt 2>&1 & P=$!; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null; grep BENCH /tmp/bench.txt; done) || true
           sed -n '/@@TREE$/,/@@TREEEND/p' /tmp/log.txt | cut -c1-180 | head -150
+          for f in ~/Library/Logs/DiagnosticReports/Orchid*.ips; do [ -f "$f" ] && python3 Tools/crash.py "$f"; done
           exit $R
       - name: Pictures
         if: always()

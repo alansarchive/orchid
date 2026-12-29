@@ -74,7 +74,7 @@ final class PanelEdge: NSView {
         // Closed: a pull opens it at its usual width.
         if from.width == 0 { if from.x - e.locationInWindow.x > 6 { self.from = nil; model.toggleTasks() }; return }
         let raw = from.width + from.x - e.locationInWindow.x
-        if !live { guard abs(raw - from.width) >= 3 else { return }; live = true; model.grid?.willResize() }
+        if !live { guard abs(raw - from.width) >= 3 else { return }; live = true; model.weekGrid?.willResize(); model.dayGrid?.willResize() }
         if raw < 180 { self.from = nil; live = false; over = false; glow(false); model.shutPanel(back: from.width); return }
         model.resizePanel(raw)
     }
@@ -82,6 +82,6 @@ final class PanelEdge: NSView {
         if from?.width == 0 { model.toggleTasks() }
         from = nil
         if !over { glow(false) }
-        if live { live = false; model.grid?.didResize() }
+        if live { live = false; model.weekGrid?.didResize(); model.dayGrid?.didResize() }
     }
 }
