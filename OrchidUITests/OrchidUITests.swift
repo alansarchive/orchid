@@ -29,6 +29,7 @@ final class OrchidUITests: XCTestCase {
     func test1Views() {
         shot("1-week")
         app.typeKey("m", modifierFlags: []); sleep(1); shot("2-month")
+        app.typeKey("]", modifierFlags: []); sleep(1); shot("2-next-month"); app.typeKey("[", modifierFlags: []); sleep(1)
         app.typeKey("w", modifierFlags: []); sleep(1)
         app.typeKey(" ", modifierFlags: []); sleep(1); shot("3-day")
         app.typeKey(.escape, modifierFlags: []); sleep(1)

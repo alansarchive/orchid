@@ -36,6 +36,13 @@ final class Bench: NSObject {
         }
         await measure("tasks panel", 0.32) { _ in model.toggleTasks() }
         await measure("sidebar", 0.32) { _ in model.toggleSidebar() }
+        model.show(.month)
+        try? await Task.sleep(for: .milliseconds(500))
+        await measure("tasks panel in the month", 0.32) { _ in model.toggleTasks() }
+        await measure("sidebar in the month", 0.32) { _ in model.toggleSidebar() }
+        await measure("next and last month", 0.32) { i in model.page(i % 2 == 0 ? 1 : -1) }
+        model.show(.week)
+        try? await Task.sleep(for: .milliseconds(300))
         await measure("open and close a day", 0.34) { i in if i % 2 == 0 { model.openDay(model.today) } else { model.closeDay() } }
         await measure("next and last week", 0.32) { i in model.page(i % 2 == 0 ? 1 : -1) }
         model.grid?.willResize()

@@ -7,7 +7,7 @@ struct RootView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             WindowGlass().ignoresSafeArea()
-            Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, panel: model.panelShown, width: model.panelWidth, view: model.view)
+            Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, panel: model.panelShown, width: model.panelWidth, view: model.view, month: model.month)
             if !model.sidebarShown { SidebarEdge(model: model) }
             if model.helpShown { HelpCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
             if model.presenting { PresentView(model: model).transition(.identity).zIndex(10) }

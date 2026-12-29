@@ -396,6 +396,8 @@ final class AppModel {
         selected = today; month = today
         if view == .week { if dayOpen { closeDay() }; grid?.goNow(animated: true) } else { show(.week); grid?.goNow(animated: false) }
     }
+    /// From a day in the month to its week.
+    func showWeek(of day: Int) { show(.week); selected = day; grid?.show(day) }
     func page(_ by: Int) {
         if view == .month {
             let first = Day.calendar.date(byAdding: .month, value: by, to: Day.date(month))!

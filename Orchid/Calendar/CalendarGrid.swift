@@ -180,11 +180,14 @@ final class CalendarGrid: NSView {
         CATransaction.commit()
     }
 
+    /// The first day to show so `day` is in view: a full week starts the day before.
+    private func lead(_ day: Int) -> Int { max(0, shownDays == 7 ? day - 1 : day) }
+
     /// When the number of days changes, stay on today, or on the day that was selected.
     private func anchorDay(first: Int, was: Int) -> Int {
         let shown = first..<(first + was)
         let day = shown.contains(model.today) ? model.today : (was == 7 && shown.contains(selected)) ? selected : first
-        return shownDays == 7 ? Day.monday(day) : day
+        return lead(day)
     }
 
     private func setWidth(_ w: CGFloat, x: CGFloat, y: CGFloat) {
@@ -362,7 +365,7 @@ final class CalendarGrid: NSView {
 
     func goNow(animated: Bool) {
         guard colW > 0 else { return }
-        let day = shownDays == 7 ? Day.monday(model.today) : model.today
+        let day = lead(model.today)
         let target = NSPoint(x: CGFloat(day) * colW, y: GridMetrics.y(model.minute) - bounds.height * 0.35)
         if animated { glide(to: target) } else { move(to: target); refresh() }
     }
@@ -511,6 +514,8 @@ final class CalendarGrid: NSView {
         else if x + colW > offset.x + area { glide(to: NSPoint(x: x + colW - area, y: offset.y)) }
     }
 
+    func show(_ day: Int) { guard colW > 0 else { return }; move(to: NSPoint(x: CGFloat(lead(day)) * colW, y: offset.y)); refresh() }
+
     func page(_ by: Int) {
         guard colW > 0 else { return }
         if model.dayOpen { select(model.selected + by); return }
@@ -544,8 +549,8 @@ final class CalendarGrid: NSView {
         selected = model.selected
         shownDays = daysThatFit()
         let w = (area / CGFloat(shownDays)).rounded(.down)
-        var first = weekFirst ?? Day.monday(selected)
-        if !(first..<(first + shownDays)).contains(selected) { first = shownDays == 7 ? Day.monday(selected) : selected }
+        var first = weekFirst ?? lead(selected)
+        if !(first..<(first + shownDays)).contains(selected) { first = lead(selected) }
         columns.values.forEach(fill)
         presharpen(w)
         animate(width: w, x: CGFloat(first) * w, y: offset.y, length: 0.24)

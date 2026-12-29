@@ -6,7 +6,7 @@ import AppKit
 struct Stage: NSViewRepresentable {
     let model: AppModel
     // Read here so a change to any of them comes through `updateNSView`.
-    let revision: Int, selected: Int, sidebar: Bool, panel: Bool, width: CGFloat, view: MainView
+    let revision: Int, selected: Int, sidebar: Bool, panel: Bool, width: CGFloat, view: MainView, month: Int
 
     func makeNSView(context: Context) -> StageView { StageView(model: model) }
     func updateNSView(_ v: StageView, context: Context) { v.update(revision: revision, selected: selected) }
@@ -16,7 +16,8 @@ final class StageView: FlippedView {
     private let model: AppModel
     private let grid: CalendarGrid
     private let back = CardLayer(edge: false), rim = CardLayer(edge: true)
-    private let side: Part, month: Part, bar: Part, line: Part, note: Part, panel: Part
+    private let month: MonthGrid
+    private let side: Part, bar: Part, line: Part, note: Part, panel: Part
     private let panelBox = FlippedView()
     private let grip: PanelEdge
 
@@ -32,7 +33,7 @@ final class StageView: FlippedView {
         self.model = model
         grid = CalendarGrid(model: model)
         model.grid = grid
-        side = Part(Sidebar(model: model)); month = Part(MonthPart(model: model)); bar = Part.fitted(Toolbar(model: model))
+        side = Part(Sidebar(model: model)); month = MonthGrid(model: model); bar = Part.fitted(Toolbar(model: model))
         line = Part.fitted(LinePart(model: model)); note = Part.fitted(NotePart(model: model)); panel = Part(RightPanel(model: model))
         grip = PanelEdge(model: model)
         super.init(frame: .zero)
@@ -57,7 +58,12 @@ final class StageView: FlippedView {
 
     func update(revision: Int, selected: Int) {
         grid.alphaValue = model.view == .week ? 1 : 0
-        month.isHidden = model.view != .month
+        let monthly = model.view == .month
+        if month.isHidden == monthly {
+            month.isHidden = !monthly
+            if monthly { month.frame = card(now) } else { month.close(); grid.frame = card(now) }
+        }
+        if monthly { month.update(revision: revision) }
         let next = wanted
         if ready, next != goal {
             if grid.resizing || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -65,7 +71,9 @@ final class StageView: FlippedView {
             } else {
                 goal = next; from = now; began = 0
                 tighten()
-                if card(goal).width != card(now).width { grid.willSlide(by: card(goal).width - card(now).width) }
+                if card(goal).width != card(now).width {
+                    if monthly { month.willSlide(to: card(goal).width) } else { grid.willSlide(by: card(goal).width - card(now).width) }
+                }
                 if link == nil {
                     link = displayLink(target: self, selector: #selector(step))
                     link?.add(to: .main, forMode: .common)
@@ -107,6 +115,7 @@ final class StageView: FlippedView {
         link?.invalidate(); link = nil
         now = goal
         arrange()
+        month.didSlide()
         grid.didSlide()
     }
 
@@ -138,7 +147,9 @@ final class StageView: FlippedView {
         put(side, NSRect(x: -(Theme.sidebar * out).rounded(), y: 0, width: Theme.sidebar, height: h))
         side.alphaValue = 1 - out
 
-        put(back, c); put(rim, c); put(grid, c)
+        put(back, c); put(rim, c)
+        // Only what's on screen has to follow along.
+        if month.isHidden || link == nil { put(grid, c) }
         if !month.isHidden { put(month, c) }
         put(bar, NSRect(x: c.maxX - 8 - bar.fit.width, y: c.minY + 8, width: bar.fit.width, height: bar.fit.height))
         put(line, NSRect(x: (c.midX - line.fit.width / 2).rounded(), y: c.maxY - 14 - line.fit.height, width: line.fit.width, height: line.fit.height))
@@ -182,7 +193,6 @@ final class Part: NSHostingView<AnyView> {
     }
 }
 
-private struct MonthPart: View { let model: AppModel; var body: some View { if model.view == .month { MonthView(model: model).clipShape(.rect(cornerRadius: Theme.radius, style: .continuous)) } } }
 private struct LinePart: View { let model: AppModel; var body: some View { if model.dayOpen, model.view == .week { DayLine(model: model).fixedSize() } } }
 private struct NotePart: View { let model: AppModel; var body: some View { if model.access == .denied { AccessNote().fixedSize() } } }
 
