@@ -3,7 +3,7 @@ import AppKit
 /// Measures the app's own motion: `-demo YES -bench YES` plays each one a few times, prints how evenly the frames came, and quits.
 @MainActor
 final class Bench: NSObject {
-    static var isOn: Bool { DemoCalendarSource.isOn && ProcessInfo.processInfo.arguments.contains("-bench") }
+    nonisolated static var isOn: Bool { DemoCalendarSource.isOn && ProcessInfo.processInfo.arguments.contains("-bench") }
     private var gaps: [Double] = [], last: CFTimeInterval = 0
 
     @objc private func tick(_ l: CADisplayLink) {
