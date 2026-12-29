@@ -1,0 +1,330 @@
+import AppKit
+
+/// One day, drawn into a single layer.
+final class DayColumn: FlippedView {
+    let day: Int
+    var blocks: [Block] = []
+    var today = false
+    var past = false
+    var picked = false
+    var big = false
+    var sleep: SleepTimes?
+    var hover: String? { didSet { if hover != oldValue { needsDisplay = true } } }
+
+    /// The block being dragged, drawn faintly where it was.
+    var lifted: String? { didSet { if lifted != oldValue { needsDisplay = true } } }
+
+    init(day: Int) {
+        self.day = day
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func rect(_ b: Block) -> NSRect {
+        let top = GridMetrics.y(b.start), h = max(19, GridMetrics.y(min(b.end, GridMetrics.end)) - top - 2)
+        let w = bounds.width
+        if b.isRoutine { return NSRect(x: 3, y: top, width: b.shared ? w * 0.5 - 5 : w - 7, height: h) }
+        let left = b.shared ? w * 0.5 + 1 : 3, room = b.shared ? w * 0.5 - 5 : w - 7
+        let each = room / CGFloat(b.columns)
+        return NSRect(x: left + each * CGFloat(b.column), y: top, width: max(8, each - (b.columns > 1 ? 2 : 0)), height: h)
+    }
+    func block(at p: NSPoint) -> Block? { blocks.last { rect($0).contains(p) } }
+    func tick(at p: NSPoint, in b: Block) -> Bool {
+        let r = rect(b)
+        return NSRect(x: r.minX, y: r.minY, width: big ? 34 : 22, height: min(r.height, big ? 34 : 24)).contains(p)
+    }
+
+    /// Which edge of a block the mouse is on, for stretching it.
+    func edge(at p: NSPoint, in b: Block) -> Edge? {
+        guard b.canMove, b.end <= GridMetrics.end else { return nil }
+        let r = rect(b), reach = min(6, r.height / 4)
+        return p.y < r.minY + reach ? .top : p.y > r.maxY - reach ? .bottom : nil
+    }
+    enum Edge { case top, bottom }
+
+    override func draw(_ dirty: NSRect) {
+        let w = bounds.width
+        if today { Theme.sky.withAlphaComponent(0.06).setFill(); bounds.fill() }
+        else if past { NSColor.black.withAlphaComponent(0.12).setFill(); bounds.fill() }
+        if picked { Theme.sky.withAlphaComponent(0.05).setFill(); bounds.fill() }
+
+        Theme.line.setFill()
+        NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
+        for m in stride(from: GridMetrics.start, through: GridMetrics.end, by: 60) {
+            NSRect(x: 0, y: GridMetrics.y(m), width: w, height: 1).fill()
+        }
+        for b in blocks {
+            NSGraphicsContext.saveGraphicsState()
+            if b.id == lifted { NSGraphicsContext.current?.cgContext.setAlpha(0.35) }
+            draw(b)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        if let sleep { drawSleep(sleep.wake, wake: true); drawSleep(sleep.bed, wake: false) }
+    }
+
+    private func draw(_ b: Block) {
+        let r = rect(b), color = NSColor(hex: b.color)
+        guard r.width > 2 else { return }
+        let shape = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
+        var ink = Theme.darkInk, inset: CGFloat = big ? 10 : 6, alpha: CGFloat = 1
+
+        switch b.kind {
+        case .routine:
+            color.mixed(0.22, over: Theme.window).setFill(); shape.fill()
+            let edge = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 5.5, yRadius: 5.5)
+            edge.setLineDash([3, 3], count: 2, phase: 0)
+            color.withAlphaComponent(0.85).setStroke(); edge.stroke()
+            ink = NSColor(hex: "#d7e6f3")
+        case .event(let e):
+            alpha = e.cancelled ? 0.55 : 1
+            NSColor(hex: e.repeats ? "#c8d4e2" : "#f4f8fc").withAlphaComponent(alpha).setFill(); shape.fill()
+            NSGraphicsContext.saveGraphicsState()
+            shape.addClip()
+            color.withAlphaComponent(alpha).setFill()
+            NSRect(x: r.minX, y: r.minY, width: 4, height: r.height).fill()
+            NSGraphicsContext.restoreGraphicsState()
+            ink = Theme.window; inset += 4
+        case .draft:
+            color.setFill(); shape.fill()
+        case .task(let t):
+            alpha = t.isDone ? 0.55 : 1
+            color.mixed(0.82, over: Theme.window).withAlphaComponent(alpha).setFill(); shape.fill()
+            ink = NSColor(hex: "#06182b"); inset = big ? 34 : 22
+            drawTick(in: r, done: t.isDone, ink: ink)
+        }
+
+        let size: CGFloat = big ? 14 : 12, short = r.height < 34
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = short ? .byTruncatingTail : .byWordWrapping
+        style.maximumLineHeight = size * 1.25; style.minimumLineHeight = size * 1.25
+        var text: [NSAttributedString.Key: Any] = [.font: Theme.font(size, b.isRoutine || b.task != nil ? .semibold : .medium), .foregroundColor: ink.withAlphaComponent(alpha), .paragraphStyle: style]
+        if b.task?.isDone == true { text[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        if case .event(let e) = b.kind, e.cancelled { text[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+
+        let room = NSRect(x: r.minX + inset, y: r.minY, width: r.width - inset - 4, height: r.height)
+        guard room.width > 6 else { return }
+        let line = size * 1.25, pad: CGFloat = big ? 6 : 3
+        let title = b.title as NSString
+        if short {
+            title.draw(with: NSRect(x: room.minX, y: r.minY + (r.height - line) / 2, width: room.width, height: line),
+                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: text)
+        } else {
+            let hasTime = !b.isRoutine || big
+            let most = max(line, floor((r.height - pad * 2 - (hasTime ? line : 0)) / line) * line)
+            let need = title.boundingRect(with: NSSize(width: room.width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], attributes: text).height
+            let h = min(most, ceil(need))
+            title.draw(with: NSRect(x: room.minX, y: r.minY + pad, width: room.width, height: h), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: text)
+            if hasTime, r.minY + pad + h + line <= r.maxY {
+                var small = text
+                small[.font] = Theme.font(big ? 13 : 11); small[.foregroundColor] = ink.withAlphaComponent(0.78 * alpha); small[.strikethroughStyle] = nil
+                let one = style.mutableCopy() as! NSMutableParagraphStyle
+                one.lineBreakMode = .byTruncatingTail; small[.paragraphStyle] = one
+                (Clock.range(b.start, b.end) as NSString).draw(with: NSRect(x: room.minX, y: r.minY + pad + h, width: room.width, height: line), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: small)
+            }
+        }
+        if hover == b.id {
+            let ring = NSBezierPath(roundedRect: r.insetBy(dx: -0.5, dy: -0.5), xRadius: 6.5, yRadius: 6.5)
+            ring.lineWidth = 2; NSColor.white.setStroke(); ring.stroke()
+        }
+    }
+
+    private func drawTick(in r: NSRect, done: Bool, ink: NSColor) {
+        let d: CGFloat = big ? 17 : 13, side: CGFloat = big ? 34 : 22
+        let cy = r.height < 34 ? r.midY : r.minY + (big ? 16 : 11)
+        let c = NSRect(x: r.minX + (side - d) / 2, y: cy - d / 2, width: d, height: d)
+        let ring = NSBezierPath(ovalIn: c)
+        ring.lineWidth = 1.6; ink.setStroke(); ring.stroke()
+        guard done else { return }
+        ink.setFill(); ring.fill()
+        let check = NSBezierPath()
+        check.move(to: NSPoint(x: c.minX + d * 0.26, y: c.minY + d * 0.53))
+        check.line(to: NSPoint(x: c.minX + d * 0.44, y: c.minY + d * 0.70))
+        check.line(to: NSPoint(x: c.minX + d * 0.75, y: c.minY + d * 0.32))
+        check.lineWidth = 1.7; check.lineCapStyle = .round; check.lineJoinStyle = .round
+        NSColor.white.setStroke(); check.stroke()
+    }
+
+    private static let rooster = Bundle.main.url(forResource: "rooster", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
+    private static let owl = Bundle.main.url(forResource: "owl", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
+
+    /// Wake and lights-out: a wavy line with its little animal.
+    private func drawSleep(_ minute: Int, wake: Bool) {
+        let y = GridMetrics.y(minute), color = NSColor(hex: wake ? "#ff5a36" : "#5ef2a6"), w = bounds.width
+        let wave = NSBezierPath(), step = max(6, w / 24)
+        wave.move(to: NSPoint(x: 0, y: y))
+        var x: CGFloat = 0, up = true
+        while x < w {
+            let mid = x + step / 2, next = x + step
+            wave.curve(to: NSPoint(x: next, y: y), controlPoint1: NSPoint(x: mid, y: y + (up ? -5 : 5)), controlPoint2: NSPoint(x: mid, y: y + (up ? -5 : 5)))
+            x = next; up.toggle()
+        }
+        wave.lineWidth = 2.5; wave.lineCapStyle = .round
+        color.setStroke(); wave.stroke()
+
+        (wake ? Self.rooster : Self.owl)?.draw(in: NSRect(x: w - 38, y: y - 34, width: 34, height: 34), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        let text = NSAttributedString(string: (wake ? "Wake " : "Lights out ") + Clock.short(minute), attributes: [.font: Theme.font(11, .bold), .foregroundColor: color])
+        let size = text.size()
+        guard size.width + 60 < w else { return }
+        let tag = NSRect(x: w - 42 - size.width - 14, y: y - 23, width: size.width + 14, height: 17)
+        let pill = NSBezierPath(roundedRect: tag, xRadius: 8.5, yRadius: 8.5)
+        Theme.window.setFill(); pill.fill()
+        color.withAlphaComponent(0.5).setStroke(); pill.stroke()
+        text.draw(at: NSPoint(x: tag.minX + 7, y: tag.midY - size.height / 2))
+    }
+}
+
+/// The hours down the left edge.
+final class HourAxis: FlippedView {
+    /// Hours next to the current-time pill make room for it.
+    var near = 0 { didSet { if near != oldValue { needsDisplay = true } } }
+
+    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true; layerContentsRedrawPolicy = .onSetNeedsDisplay }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirty: NSRect) {
+        for m in stride(from: GridMetrics.start + 60, to: GridMetrics.end, by: 60) where abs(m - near) >= 14 {
+            let h = (m / 60) % 24
+            let label = Clock.uses24 ? String(format: "%02d", h) : "\(h % 12 == 0 ? 12 : h % 12)" + (h < 12 ? "a" : "p")
+            let text = NSAttributedString(string: label, attributes: [.font: Theme.font(11, .heavy), .foregroundColor: NSColor(hex: "#1a1400")])
+            let s = text.size(), y = GridMetrics.y(m)
+            let r = NSRect(x: (bounds.width - s.width - 14) / 2, y: y - 9, width: s.width + 14, height: 18)
+            Theme.hour.setFill()
+            NSBezierPath(roundedRect: r, xRadius: 9, yRadius: 9).fill()
+            text.draw(at: NSPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2))
+        }
+    }
+}
+
+final class NowPill: FlippedView {
+    private var text = NSAttributedString()
+    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
+    required init?(coder: NSCoder) { fatalError() }
+    func set(_ s: String) {
+        guard s != text.string else { return }
+        text = NSAttributedString(string: s, attributes: [.font: Theme.font(10.5, .heavy), .foregroundColor: NSColor.white])
+        setFrameSize(NSSize(width: 38, height: 18)); needsDisplay = true
+    }
+    override func draw(_ dirty: NSRect) {
+        NSColor(hex: "#ff3b5c").setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        let s = text.size()
+        text.draw(at: NSPoint(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2))
+    }
+}
+
+/// The current time. Clicking it opens Present.
+final class NowLine: FlippedView {
+    var lit = false { didSet { if lit != oldValue { needsDisplay = true } } }
+    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true; layerContentsRedrawPolicy = .duringViewResize }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirty: NSRect) {
+        Theme.pink.setFill()
+        NSRect(x: 0, y: lit ? 6 : 7, width: bounds.width, height: lit ? 4 : 2).fill()
+        NSBezierPath(ovalIn: NSRect(x: 0, y: 4, width: 8, height: 8)).fill()
+    }
+}
+
+/// A day's name and all-day events, on real Liquid Glass.
+final class DayHeader: NSView {
+    let day: Int
+    private let glass = NSGlassEffectView()
+    private let content: DayHeaderText
+    private var target = NSRect.zero
+
+    override var isFlipped: Bool { true }
+
+    init(day: Int, allDay: [CalendarEvent]) {
+        self.day = day
+        content = DayHeaderText(day: day, allDay: allDay)
+        super.init(frame: .zero)
+        glass.cornerRadius = 16
+        glass.tintColor = Theme.window.withAlphaComponent(0.35)
+        glass.contentView = content
+        addSubview(glass)
+        toolTip = allDay.map(\.title).joined(separator: "\n")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(today: Bool, picked: Bool, big: Bool) { content.set(today: today, picked: picked, big: big) }
+    func fit(maxWidth: CGFloat) -> NSSize { content.fit(maxWidth: maxWidth) }
+    func place(_ r: NSRect) {
+        guard r != target else { return }
+        let resized = r.size != target.size
+        target = r; frame = r
+        if resized { glass.frame = bounds; content.needsDisplay = true }
+    }
+}
+
+final class DayHeaderText: FlippedView {
+    private let day: Int
+    private let allDay: [CalendarEvent]
+    private var today = false, picked = false, big = false
+    init(day: Int, allDay: [CalendarEvent]) { self.day = day; self.allDay = allDay; super.init(frame: .zero) }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(today: Bool, picked: Bool, big: Bool) {
+        guard today != self.today || picked != self.picked || big != self.big else { return }
+        self.today = today; self.picked = picked; self.big = big; needsDisplay = true
+    }
+
+    private static let names: DateFormatter = { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEE"); return f }()
+    private static let long: DateFormatter = { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEEE"); return f }()
+    private static let months: DateFormatter = { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("MMM"); return f }()
+
+    private var number: Int { Day.calendar.component(.day, from: Day.date(day)) }
+    private var name: NSAttributedString { .init(string: (big ? Self.long : Self.names).string(from: Day.date(day)), attributes: [.font: Theme.font(13), .foregroundColor: Theme.mute]) }
+    private var numberText: NSAttributedString {
+        .init(string: "\(number)", attributes: [.font: Theme.font(big ? 20 : 16, .semibold), .foregroundColor: today ? Theme.darkInk : picked ? Theme.sky : .white])
+    }
+    private var monthText: NSAttributedString? {
+        number == 1 || big ? .init(string: Self.months.string(from: Day.date(day)), attributes: [.font: Theme.font(13), .foregroundColor: Theme.mute]) : nil
+    }
+    private var chips: [NSAttributedString] {
+        let style = NSMutableParagraphStyle(); style.lineBreakMode = .byTruncatingTail
+        var lines = allDay.prefix(allDay.count > 4 ? 3 : 4).map(\.title)
+        if allDay.count > 4 { lines.append("+\(allDay.count - 3) more") }
+        return lines.map { .init(string: $0, attributes: [.font: Theme.font(11), .foregroundColor: NSColor(hex: "#c9d6e6"), .paragraphStyle: style]) }
+    }
+
+    func fit(maxWidth: CGFloat) -> NSSize {
+        let row = name.size().width + 6 + numberText.size().width + 12 + (monthText.map { $0.size().width + 6 } ?? 0)
+        let widest = max(row, chips.map { $0.size().width }.max() ?? 0)
+        return NSSize(width: min(maxWidth, ceil(widest) + 24).rounded(), height: (big ? 36 : 32) + CGFloat(chips.count) * 15 + (chips.isEmpty ? 0 : 4))
+    }
+
+    override func draw(_ dirty: NSRect) {
+        let mid: CGFloat = big ? 18 : 16
+        var x: CGFloat = 12
+        func put(_ t: NSAttributedString) { let s = t.size(); t.draw(at: NSPoint(x: x, y: mid - s.height / 2)); x += s.width }
+        put(name); x += 6
+        let s = numberText.size()
+        if today {
+            Theme.pink.setFill()
+            NSBezierPath(roundedRect: NSRect(x: x, y: mid - 11, width: s.width + 12, height: 22), xRadius: 6, yRadius: 6).fill()
+            x += 6; put(numberText); x += 6
+        } else { put(numberText) }
+        if let m = monthText { x += 6; put(m) }
+        for (i, c) in chips.enumerated() {
+            c.draw(with: NSRect(x: 12, y: (big ? 34 : 30) + CGFloat(i) * 15, width: bounds.width - 24, height: 15), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        }
+    }
+}
+
+/// The block that follows the mouse while something is dragged.
+final class DragGhost: FlippedView {
+    var title = "", time = "", color = NSColor.white
+    init() { super.init(frame: .zero); wantsLayer = true; layerContentsRedrawPolicy = .duringViewResize }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirty: NSRect) {
+        let r = bounds.insetBy(dx: 1, dy: 1), shape = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
+        color.withAlphaComponent(0.88).setFill(); shape.fill()
+        shape.lineWidth = 1.5; NSColor.white.setStroke(); shape.stroke()
+        let style = NSMutableParagraphStyle(); style.lineBreakMode = .byTruncatingTail
+        let one = r.height < 34
+        let text = NSMutableAttributedString(string: one ? time + "  " + title : title, attributes: [.font: Theme.font(12, .semibold), .foregroundColor: Theme.darkInk, .paragraphStyle: style])
+        if !one { text.append(NSAttributedString(string: "\n" + time, attributes: [.font: Theme.font(11), .foregroundColor: Theme.darkInk, .paragraphStyle: style])) }
+        text.draw(with: r.insetBy(dx: 7, dy: one ? max(0, (r.height - 16) / 2) : 3), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+}

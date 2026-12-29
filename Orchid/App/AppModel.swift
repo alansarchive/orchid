@@ -1,0 +1,400 @@
+import SwiftUI
+import AppKit
+import Observation
+
+enum MainView { case week, month }
+enum TaskFilter: String, CaseIterable { case all = "All", today = "Today", past = "Past", untimed = "No time" }
+
+@MainActor @Observable
+final class AppModel {
+    // What's on screen
+    var view: MainView = .week
+    var dayOpen = false
+    var selected = Day.today
+    var visible: ClosedRange<Int> = Day.monday(Day.today)...(Day.monday(Day.today) + 6)
+    var month = Day.today
+    var sidebarShown: Bool { didSet { UserDefaults.standard.set(sidebarShown, forKey: "sidebar") } }
+    var sidebarPeek = false
+    var tasksShown: Bool { didSet { UserDefaults.standard.set(tasksShown, forKey: "tasks") } }
+    var panelWidth: CGFloat { didSet { UserDefaults.standard.set(Double(panelWidth), forKey: "panelWidth") } }
+    /// The block open in the right panel. `draft` is the editable copy when it's an event.
+    var detail: Block?
+    var draft: EventDraft?
+    var question: ScopeQuestion?
+    var defaultCalendar: String? { didSet { UserDefaults.standard.set(defaultCalendar, forKey: "defaultCalendar") } }
+    var helpShown = false
+    var presenting: Bool { didSet { UserDefaults.standard.set(presenting, forKey: "presenting") } }
+    var presentFrom = UnitPoint.center
+    var toolbarWidth: CGFloat = 0
+    var filter: TaskFilter = .all
+
+    var panelShown: Bool { tasksShown || detail != nil || draft != nil }
+
+    // Data
+    var data: OrchidData { didSet { store.save(data); revision += 1 } }
+    var access: CalendarAccess = .waiting
+    var calendars: [CalendarInfo] = []
+    var hidden: Set<String> { didSet { UserDefaults.standard.set(Array(hidden), forKey: "hiddenCalendars"); revision += 1 } }
+    private(set) var events: [Int: [CalendarEvent]] = [:]
+    private(set) var revision = 0
+    var minute = Day.nowMinute
+    var today = Day.today
+    var problem: String?
+
+    @ObservationIgnored let store = Store()
+    @ObservationIgnored private let source: CalendarSource = MacCalendarSource()
+    @ObservationIgnored weak var grid: CalendarGrid?
+    @ObservationIgnored private var loaded: ClosedRange<Int>?
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var clock: Timer?
+    @ObservationIgnored private var keys: Any?
+
+    init() {
+        let d = UserDefaults.standard
+        sidebarShown = d.object(forKey: "sidebar") as? Bool ?? true
+        tasksShown = d.object(forKey: "tasks") as? Bool ?? true
+        panelWidth = CGFloat(d.object(forKey: "panelWidth") as? Double ?? 344)
+        presenting = d.bool(forKey: "presenting")
+        hidden = Set(d.stringArray(forKey: "hiddenCalendars") ?? [])
+        defaultCalendar = d.string(forKey: "defaultCalendar")
+        data = store.load()
+        problem = store.problem
+    }
+
+    // MARK: Start
+
+    func start() async {
+        guard clock == nil else { return }
+        clock = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let used = MainActor.assumeIsolated { self?.handle(event) ?? false }
+            return used ? nil : event
+        }
+        source.onChange = { [weak self] in MainActor.assumeIsolated { self?.reload() } }
+        access = await source.connect()
+        reload()
+    }
+
+    private func tick() {
+        let m = Day.nowMinute, t = Day.today
+        if m != minute { minute = m; grid?.moveNow() }
+        if t != today { today = t; revision += 1 }
+    }
+
+    // MARK: Events
+
+    func reload() {
+        loaded = nil
+        guard access == .allowed else { return }
+        Task {
+            calendars = await source.calendars()
+            if !calendars.contains(where: { $0.id == defaultCalendar && $0.editable }) {
+                defaultCalendar = await source.defaultCalendar() ?? calendars.first { $0.editable }?.id
+            }
+        }
+        need(visible)
+    }
+
+    /// Loads around what's on screen, well before you scroll there.
+    func need(_ days: ClosedRange<Int>) {
+        guard access == .allowed else { return }
+        if let loaded, loaded.lowerBound <= days.lowerBound - 14, loaded.upperBound >= days.upperBound + 14 { return }
+        let want = (days.lowerBound - 60)...(days.upperBound + 60)
+        loaded = want
+        loading?.cancel()
+        loading = Task {
+            let found = await source.events(days: want)
+            if Task.isCancelled { return }
+            events = Dictionary(grouping: found, by: \.day)
+            revision += 1
+        }
+    }
+
+    func timed(_ day: Int) -> [CalendarEvent] { (events[day] ?? []).filter { !$0.allDay && !hidden.contains($0.calendarID) } }
+    func allDay(_ day: Int) -> [CalendarEvent] { (events[day] ?? []).filter { $0.allDay && !hidden.contains($0.calendarID) } }
+
+    func area(_ key: String) -> Area {
+        data.areas.first { $0.key == key } ?? Area(key: key, name: "Miscellaneous", color: "#a9c3da", task: true)
+    }
+
+    func routine(_ day: Int) -> [Block] {
+        data.routine.filter { $0.days.contains(Day.weekday(day)) }.map {
+            Block(id: "r\(day)-\($0.start)-\($0.title)", kind: .routine($0), title: $0.title, color: area($0.area).color, day: day, start: $0.start, end: $0.end)
+        }
+    }
+
+    func real(_ day: Int) -> [Block] {
+        timed(day).map { Block(id: $0.id, kind: .event($0), title: $0.title, color: $0.color, day: day, start: $0.start, end: $0.end) }
+        + data.tasks.filter { $0.day == day && $0.start != nil }.map {
+            let start = $0.start ?? 0
+            return Block(id: $0.id.uuidString, kind: .task($0), title: $0.title, color: area($0.area).color, day: day, start: start, end: start + max(15, $0.minutes == 0 ? 30 : $0.minutes))
+        }
+    }
+
+    func blocks(_ day: Int) -> [Block] {
+        var list = real(day)
+        // The event being made shows as a block straight away.
+        if let draft, draft.isNew, !draft.allDay {
+            let at = Day.split(draft.start)
+            if at.day == day {
+                list.append(Block(id: Block.draftID, kind: .draft, title: draft.title.isEmpty ? "New event" : draft.title, color: calendarColor(draft.calendarID),
+                                  day: day, start: at.minute, end: at.minute + max(15, Int(draft.end.timeIntervalSince(draft.start) / 60))))
+            }
+        }
+        return BlockLayout.day(routine: routine(day), real: list)
+    }
+    func calendarColor(_ id: String) -> String { calendars.first { $0.id == id }?.color ?? "#7aa7ff" }
+
+    /// What's on now and what's next: tasks first, then the calendar, then the routine.
+    func nowAndNext() -> (now: Block?, next: Block?) {
+        let real = real(today).filter { if case .event(let e) = $0.kind { return !e.cancelled } else { return $0.task?.isDone != true } }
+        let routine = routine(today).filter { if case .routine(let r) = $0.kind { return !r.open } else { return true } }
+        func rank(_ b: Block) -> Int { b.task != nil ? 0 : b.isRoutine ? 2 : 1 }
+        let all = (real + routine).sorted { ($0.start, rank($0)) < ($1.start, rank($1)) }
+        let now = all.filter { $0.start <= minute && $0.end > minute }.min { rank($0) < rank($1) }
+        let next = all.first { $0.start > minute && $0.start >= (now?.end ?? 0) } ?? all.first { $0.start > minute }
+        return (now, next)
+    }
+
+    // MARK: Tasks
+
+    func change(_ id: UUID, _ edit: (inout OrchidTask) -> Void) {
+        guard let i = data.tasks.firstIndex(where: { $0.id == id }) else { return }
+        edit(&data.tasks[i])
+        if detail?.task?.id == id {
+            detail = real(data.tasks[i].day ?? -1).first { $0.id == id.uuidString }
+        }
+    }
+    func toggle(_ id: UUID) { change(id) { $0.doneAt = $0.doneAt == nil ? Date() : nil } }
+
+    func addTask(_ title: String, area: String) {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        data.tasks.append(OrchidTask(title: clean, area: area))
+    }
+    func deleteTask(_ id: UUID) {
+        data.tasks.removeAll { $0.id == id }
+        if detail?.task?.id == id { detail = nil }
+    }
+
+    // MARK: Making and changing events
+
+    /// Opens a block in the right panel, finishing whatever was open there first.
+    func open(_ block: Block?) {
+        if let block, block.id == detail?.id { return }
+        finishEditing()
+        guard question == nil else { return }
+        withAnimation(.snappy(duration: 0.2)) { detail = block; draft = block?.event?.details }
+    }
+
+    func startEvent(day: Int, from: Int, to: Int) {
+        finishEditing()
+        guard question == nil else { return }
+        guard access == .allowed, let calendar = defaultCalendar else { problem = "Orchid needs a calendar it can add to. Check Settings, then Calendars."; return }
+        withAnimation(.snappy(duration: 0.2)) {
+            detail = nil
+            draft = EventDraft(calendarID: calendar, start: Day.moment(day, from), end: Day.moment(day, to))
+        }
+        revision += 1
+    }
+
+    func editDraft(_ edit: (inout EventDraft) -> Void) {
+        guard var d = draft else { return }
+        edit(&d)
+        if d.end <= d.start { d.end = d.start.addingTimeInterval(d.allDay ? 0 : 900) }
+        draft = d
+        if d.isNew { revision += 1 }
+    }
+
+    func closePanel() {
+        let wasNew = draft?.isNew == true
+        withAnimation(.snappy(duration: 0.2)) { detail = nil; draft = nil }
+        if wasNew { revision += 1 }
+    }
+
+    /// Clicking away keeps what was typed; an untouched new event just goes.
+    func finishEditing() {
+        guard let d = draft else { detail = nil; return }
+        if d.isNew ? !d.title.trimmingCharacters(in: .whitespaces).isEmpty : d != detail?.event?.details { saveDraft() } else { closePanel() }
+    }
+
+    func saveDraft() {
+        guard let d = draft else { return }
+        if d.isNew { commit(d, was: nil, scope: .this); closePanel(); return }
+        guard let old = detail?.event else { closePanel(); return }
+        if d == old.details { closePanel(); return }
+        change(old, to: d)
+        if question == nil { closePanel() }
+    }
+
+    /// Saves a change to an existing event, asking first when it repeats.
+    func change(_ event: CalendarEvent, to new: EventDraft) {
+        if event.repeats { question = ScopeQuestion(event: event, new: new) } else { commit(new, was: event.details, scope: .this) }
+    }
+
+    func deleteEvent(_ event: CalendarEvent) {
+        if event.repeats { question = ScopeQuestion(event: event, new: nil); return }
+        remove(event.details, scope: .this)
+        closePanel()
+    }
+
+    func answer(_ scope: RepeatScope?) {
+        guard let q = question else { return }
+        question = nil
+        guard let scope else { reload(); return }
+        if let new = q.new { commit(new, was: q.event.details, scope: scope) } else { remove(q.event.details, scope: scope) }
+        closePanel()
+    }
+
+    private func commit(_ new: EventDraft, was old: EventDraft?, scope: RepeatScope) {
+        Task {
+            do {
+                let id = try await source.save(new, scope: scope)
+                if let old {
+                    // Undo only covers changes that can be put back exactly.
+                    if scope == .this, old.repeats == .never { remember("Undo change") { var back = old; back.eventID = id; back.originalStart = new.start; return .save(back) } }
+                } else {
+                    remember("Undo new event") { var made = new; made.eventID = id; made.originalStart = new.start; return .delete(made) }
+                }
+            } catch { problem = "That change wasn't saved. " + error.localizedDescription }
+            reload()
+        }
+    }
+
+    private func remove(_ old: EventDraft, scope: RepeatScope) {
+        Task {
+            do {
+                try await source.delete(old, scope: scope)
+                if old.repeats == .never, old.guests.isEmpty { remember("Undo delete") { var back = old; back.eventID = nil; back.originalStart = nil; return .save(back) } }
+            } catch { problem = "That event wasn't deleted. " + error.localizedDescription }
+            reload()
+        }
+    }
+
+    enum Reverse { case save(EventDraft), delete(EventDraft) }
+    @ObservationIgnored private var undos: [Reverse] = []
+    private(set) var undoName: String?
+    private func remember(_ name: String, _ make: () -> Reverse) { undos.append(make()); undoName = name }
+    func undo() {
+        guard let last = undos.popLast() else { return }
+        undoName = undos.isEmpty ? nil : "Undo"
+        Task {
+            do {
+                switch last {
+                case .save(let d): _ = try await source.save(d, scope: .this)
+                case .delete(let d): try await source.delete(d, scope: .this)
+                }
+            } catch { problem = "That couldn't be undone. " + error.localizedDescription }
+            reload()
+        }
+    }
+
+    /// A block dropped somewhere else, or stretched, on the grid.
+    func moved(_ block: Block, day: Int, start: Int, end: Int) {
+        if let task = block.task {
+            change(task.id) { $0.day = day; $0.start = start; if end - start != block.end - block.start { $0.minutes = end - start } }
+        } else if let event = block.event {
+            var new = event.details
+            new.start = Day.moment(day, start); new.end = Day.moment(day, end)
+            guard new != event.details else { return }
+            draft = nil; detail = nil
+            show(event, at: new)
+            change(event, to: new)
+        }
+    }
+    /// Shows the new time at once; the reload after saving confirms it.
+    private func show(_ event: CalendarEvent, at new: EventDraft) {
+        events[event.day]?.removeAll { $0.id == event.id }
+        var e = event
+        let at = Day.split(new.start)
+        e.day = at.day; e.start = at.minute; e.end = at.minute + max(15, Int(new.end.timeIntervalSince(new.start) / 60))
+        events[e.day, default: []].append(e)
+        revision += 1
+    }
+
+    // MARK: Moving around
+
+    func openDay(_ day: Int? = nil) {
+        if let day { selected = day }
+        finishEditing(); view = .week; dayOpen = true
+        grid?.openDay()
+    }
+    func closeDay() { finishEditing(); dayOpen = false; grid?.closeDay() }
+    func goToday() {
+        selected = today; month = today
+        if view == .week { if dayOpen { closeDay() }; grid?.goNow(animated: true) }
+    }
+    func page(_ by: Int) {
+        if view == .month {
+            let first = Day.calendar.date(byAdding: .month, value: by, to: Day.date(month))!
+            month = Day.index(calendarDay: first)
+        } else { grid?.page(by) }
+    }
+    func show(_ v: MainView) {
+        if dayOpen { dayOpen = false; grid?.closeDay() }
+        finishEditing()
+        if v == .month { month = selected }
+        view = v
+    }
+    func toggleTasks() { withAnimation(.snappy(duration: 0.22)) { tasksShown.toggle() } }
+    func toggleSidebar() { withAnimation(.snappy(duration: 0.18)) { sidebarPeek = false; sidebarShown.toggle() } }
+
+    func present(from point: UnitPoint = .center) {
+        guard !presenting else { return }
+        finishEditing(); presentFrom = point; presenting = true
+    }
+
+    // MARK: Keys
+
+    private func handle(_ event: NSEvent) -> Bool {
+        guard NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true else { return false }
+        if NSApp.keyWindow?.firstResponder is NSText { return false }
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if presenting { return PresentKeys.handle?(event) ?? false }
+        switch event.keyCode {
+        case 53: // Esc
+            if helpShown { helpShown = false } else if draft != nil || detail != nil { closePanel() } else if dayOpen { closeDay() } else if view == .month { show(.week) } else { return false }
+            return true
+        case 123: if view == .week { grid?.select(selected - 1) } else { page(-1) }; return true
+        case 124: if view == .week { grid?.select(selected + 1) } else { page(1) }; return true
+        case 125: grid?.scrollHours(1); return true
+        case 126: grid?.scrollHours(-1); return true
+        case 51, 117: // Delete
+            guard let e = detail?.event, e.editable else { return false }
+            deleteEvent(e); return true
+        case 36: grid?.showHovered(); return true
+        default: break
+        }
+        switch key {
+        case " ":
+            if event.isARepeat { return true }
+            if view == .week, let p = grid?.pointOnNowLine() { present(from: p) }
+            else if view == .month { return false }
+            else if dayOpen { closeDay() } else { openDay() }
+        case "t": goToday()
+        case "w": show(.week)
+        case "m": show(.month)
+        case "s": toggleTasks()
+        case "r": reload()
+        case "[": page(-1)
+        case "]": page(1)
+        case "h": grid?.select(selected - 1)
+        case "l": grid?.select(selected + 1)
+        case "j": grid?.scrollHours(1)
+        case "k": grid?.scrollHours(-1)
+        case "?": helpShown.toggle()
+        default: return false
+        }
+        return true
+    }
+}
+
+/// "Just this one, this and later ones, or all of them?"
+struct ScopeQuestion {
+    var event: CalendarEvent
+    /// nil means delete.
+    var new: EventDraft?
+}

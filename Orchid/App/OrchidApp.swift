@@ -1,0 +1,51 @@
+import SwiftUI
+
+@main
+struct OrchidApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var model = AppModel()
+
+    var body: some Scene {
+        Window(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Orchid", id: "main") {
+            RootView(model: model)
+                .frame(minWidth: 520, minHeight: 420)
+                .task { delegate.model = model; await model.start() }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1380, height: 860)
+        .commands { OrchidCommands(model: model) }
+
+        Settings { SettingsView(model: model) }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var model: AppModel?
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationWillTerminate(_ notification: Notification) { model?.store.flush() }
+}
+
+struct OrchidCommands: Commands {
+    let model: AppModel
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {}
+        CommandGroup(replacing: .undoRedo) {
+            Button(model.undoName ?? "Undo") {
+                // While typing, Command Z belongs to the text.
+                if let text = NSApp.keyWindow?.firstResponder as? NSText { text.undoManager?.undo() } else { model.undo() }
+            }.keyboardShortcut("z")
+        }
+        CommandGroup(replacing: .saveItem) {}
+        CommandGroup(before: .toolbar) {
+            Button(model.sidebarShown ? "Hide Sidebar" : "Show Sidebar") { model.toggleSidebar() }.keyboardShortcut("s")
+            Button(model.tasksShown ? "Hide Tasks" : "Show Tasks") { model.toggleTasks() }
+            Divider()
+            Button("Week") { model.show(.week) }
+            Button("Month") { model.show(.month) }
+            Button("Today") { model.goToday() }
+            Divider()
+            Button("Present") { model.present() }
+            Divider()
+        }
+    }
+}

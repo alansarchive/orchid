@@ -1,0 +1,495 @@
+import SwiftUI
+import AppKit
+
+/// The week and open-day calendar. It's AppKit rather than SwiftUI so scrolling stays at the display's full frame rate:
+/// each day is one layer that's drawn once and then only moved.
+struct CalendarGridView: NSViewRepresentable {
+    let model: AppModel
+    let revision: Int
+    let selected: Int
+    let toolbarWidth: CGFloat
+
+    func makeNSView(context: Context) -> CalendarGrid {
+        let grid = CalendarGrid(model: model)
+        model.grid = grid
+        return grid
+    }
+    func updateNSView(_ grid: CalendarGrid, context: Context) {
+        grid.update(revision: revision, selected: selected, toolbarWidth: toolbarWidth)
+    }
+}
+
+final class CalendarGrid: NSView {
+    private unowned let model: AppModel
+    private let scroll = NSScrollView()
+    private let doc = GridDocument()
+    private let axisClip = FlippedView()
+    private let axis = HourAxis()
+    private let nowPill = NowPill()
+    private let nowLine = NowLine()
+    private let headerBox = HeaderBox()
+    private var columns: [Int: DayColumn] = [:]
+    private var headers: [Int: DayHeader] = [:]
+    private var colW: CGFloat = 0
+    private var shownDays = 7
+    private var revision = -1
+    private var selected = 0
+    private var toolbarWidth: CGFloat = 0
+    private var ready = false
+    private var hovered: (day: Int, id: String)?
+
+    // Animation of column width and position, used to open and close a day.
+    private var link: CADisplayLink?
+    private var animStart: CFTimeInterval = 0
+    private var animFrom = (w: CGFloat(0), x: CGFloat(0), y: CGFloat(0))
+    private var animTo = (w: CGFloat(0), x: CGFloat(0), y: CGFloat(0))
+    private var animLength: CFTimeInterval = 0.26
+    private var weekFirst: Int?
+
+    override var isFlipped: Bool { true }
+
+    init(model: AppModel) {
+        self.model = model
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
+
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = false
+        scroll.hasHorizontalScroller = false
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.horizontalScrollElasticity = .allowed
+        scroll.usesPredominantAxisScrolling = true
+        scroll.documentView = doc
+        scroll.contentView.postsBoundsChangedNotifications = true
+        doc.grid = self
+        doc.wantsLayer = true
+        axisClip.wantsLayer = true
+        axisClip.layer?.masksToBounds = true
+        axisClip.addSubview(axis)
+        axisClip.addSubview(nowPill)
+        addSubview(scroll)
+        addSubview(axisClip)
+        addSubview(headerBox)
+        headerBox.grid = self
+        doc.addSubview(nowLine)
+
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        center.addObserver(self, selector: #selector(settled), name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    // MARK: Layout
+
+    private var area: CGFloat { max(1, bounds.width - GridMetrics.axis) }
+    private var offset: NSPoint { scroll.contentView.bounds.origin }
+
+    /// As many days as stay readable, down to two.
+    private func daysThatFit() -> Int { area >= 840 ? 7 : area >= 450 ? 3 : area >= 240 ? 2 : 1 }
+
+    override func layout() {
+        super.layout()
+        guard bounds.width > GridMetrics.axis + 40, bounds.height > 40 else { return }
+        scroll.frame = NSRect(x: GridMetrics.axis, y: 0, width: area, height: bounds.height)
+        axisClip.frame = NSRect(x: 0, y: 0, width: GridMetrics.axis, height: bounds.height)
+        axis.frame.size = NSSize(width: GridMetrics.axis, height: GridMetrics.height)
+        headerBox.frame = NSRect(x: GridMetrics.axis, y: 0, width: area, height: bounds.height)
+        if link != nil { finishAnimation() }
+
+        let was = shownDays
+        let first = colW > 0 ? offset.x / colW : 0
+        if model.dayOpen {
+            setWidth(area, x: CGFloat(selected) * area, y: offset.y)
+        } else {
+            shownDays = daysThatFit()
+            let w = (area / CGFloat(shownDays)).rounded(.down)
+            let anchor = was == shownDays ? first : CGFloat(anchorDay(first: Int(first.rounded()), was: was))
+            setWidth(w, x: anchor * w, y: offset.y)
+        }
+        if !ready {
+            ready = true
+            goNow(animated: false)
+        }
+    }
+
+    /// When the number of days changes, stay on today, or on the day that was selected.
+    private func anchorDay(first: Int, was: Int) -> Int {
+        let shown = first..<(first + was)
+        let day = shown.contains(model.today) ? model.today : (was == 7 && shown.contains(selected)) ? selected : first
+        return shownDays == 7 ? Day.monday(day) : day
+    }
+
+    private func setWidth(_ w: CGFloat, x: CGFloat, y: CGFloat) {
+        let changed = w != colW
+        colW = w
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if changed { doc.setFrameSize(NSSize(width: w * CGFloat(Day.count), height: GridMetrics.height)) }
+        move(to: NSPoint(x: x, y: y))
+        if changed { for (i, c) in columns { place(c, i) } }
+        refresh()
+        CATransaction.commit()
+    }
+
+    private func move(to p: NSPoint) {
+        let maxX = max(0, doc.frame.width - scroll.contentView.bounds.width)
+        let maxY = max(0, GridMetrics.height - scroll.contentView.bounds.height)
+        scroll.contentView.setBoundsOrigin(NSPoint(x: min(max(0, p.x), maxX), y: min(max(0, p.y), maxY)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    private func place(_ column: DayColumn, _ index: Int) {
+        let frame = NSRect(x: CGFloat(index) * colW, y: 0, width: colW, height: GridMetrics.height)
+        if column.frame != frame {
+            let resized = column.frame.width != frame.width
+            column.frame = frame
+            if resized { column.needsDisplay = true }
+        }
+    }
+
+    @objc private func scrolled() {
+        guard ready, colW > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        refresh()
+        CATransaction.commit()
+    }
+
+    /// Makes sure the days in view exist, and moves the hour column and day pills along with them.
+    private func refresh() {
+        let x = offset.x, first = Int((x / colW).rounded(.down)), last = Int(((x + area) / colW).rounded(.up))
+        let live = max(0, first - 2)...min(Day.count - 1, last + 2)
+        for i in Array(columns.keys) where !live.contains(i) { columns.removeValue(forKey: i)?.removeFromSuperview() }
+        for i in live where columns[i] == nil {
+            let c = DayColumn(day: i)
+            fill(c)
+            doc.addSubview(c, positioned: .below, relativeTo: nowLine)
+            columns[i] = c
+            place(c, i)
+        }
+        axis.setFrameOrigin(NSPoint(x: 0, y: -offset.y))
+        moveNow()
+        layoutHeaders(first: first, last: last)
+
+        let lead = Int((x / colW).rounded())
+        let days = lead...min(Day.count - 1, lead + (model.dayOpen ? 1 : shownDays) - 1)
+        if days != model.visible, link == nil {
+            DispatchQueue.main.async { [model] in
+                if model.visible != days { model.visible = days }
+                model.need(days)
+            }
+        }
+    }
+
+    private func fill(_ c: DayColumn) {
+        c.today = c.day == model.today
+        c.past = c.day < model.today
+        c.picked = !model.dayOpen && c.day == selected
+        c.big = model.dayOpen
+        c.blocks = model.blocks(c.day)
+        c.sleep = model.data.sleep.count == 7 ? model.data.sleep[Day.weekday(c.day)] : nil
+        c.needsDisplay = true
+    }
+
+    func update(revision: Int, selected: Int, toolbarWidth: CGFloat) {
+        let dataChanged = revision != self.revision, picked = selected != self.selected, bar = toolbarWidth != self.toolbarWidth
+        guard dataChanged || picked || bar else { return }
+        let old = self.selected
+        self.revision = revision; self.selected = selected; self.toolbarWidth = toolbarWidth
+        if dataChanged {
+            columns.values.forEach(fill)
+            headers.values.forEach { $0.removeFromSuperview() }
+            headers = [:]
+        } else if picked {
+            for i in [old, selected] { if let c = columns[i] { c.picked = !model.dayOpen && i == selected; c.needsDisplay = true } }
+        }
+        if ready, colW > 0 { refresh() }
+    }
+
+    // MARK: Day pills
+
+    private func layoutHeaders(first: Int, last: Int) {
+        let live = max(0, first)...min(Day.count - 1, max(first, last - 1))
+        for i in Array(headers.keys) where !live.contains(i) { headers.removeValue(forKey: i)?.removeFromSuperview() }
+        for i in live {
+            let pill: DayHeader
+            if let h = headers[i] { pill = h } else {
+                pill = DayHeader(day: i, allDay: model.allDay(i))
+                headerBox.addSubview(pill)
+                headers[i] = pill
+            }
+            pill.set(today: i == model.today, picked: !model.dayOpen && i == selected, big: model.dayOpen)
+            let size = pill.fit(maxWidth: colW - 12)
+            let x = CGFloat(i) * colW - offset.x + 6
+            // Days under the floating toolbar step down below it.
+            let under = x + size.width > area - toolbarWidth - 20
+            pill.place(NSRect(x: x, y: under ? 58 : 8, width: size.width, height: size.height))
+        }
+    }
+
+    func headerClicked(_ day: Int) { if model.dayOpen { model.closeDay() } else { model.openDay(day) } }
+
+    // MARK: Now
+
+    func moveNow() {
+        let y = GridMetrics.y(model.minute)
+        nowLine.isHidden = colW == 0
+        nowLine.frame = NSRect(x: CGFloat(model.today) * colW, y: y - 8, width: colW, height: 16)
+        nowPill.set(Clock.short(model.minute))
+        nowPill.frame.origin = NSPoint(x: 3, y: y - nowPill.frame.height / 2 - offset.y)
+        axis.near = model.minute
+    }
+
+    func goNow(animated: Bool) {
+        guard colW > 0 else { return }
+        let day = shownDays == 7 ? Day.monday(model.today) : model.today
+        let target = NSPoint(x: CGFloat(day) * colW, y: GridMetrics.y(model.minute) - bounds.height * 0.35)
+        if animated { glide(to: target) } else { move(to: target); refresh() }
+    }
+
+    private func overNowLine(_ p: NSPoint) -> Bool {
+        abs(p.y - GridMetrics.y(model.minute)) <= 8 && Int(p.x / colW) == model.today
+    }
+
+    private func unit(_ p: NSPoint) -> UnitPoint {
+        guard let content = window?.contentView else { return .center }
+        let w = doc.convert(p, to: nil)
+        return UnitPoint(x: w.x / content.bounds.width, y: 1 - w.y / content.bounds.height)
+    }
+
+    /// Where the mouse is, if it's on the current-time line.
+    func pointOnNowLine() -> UnitPoint? {
+        guard let window, colW > 0 else { return nil }
+        let p = doc.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        guard scroll.contentView.bounds.contains(p), overNowLine(p) else { return nil }
+        return unit(p)
+    }
+
+    // MARK: Mouse
+
+    func moved(_ p: NSPoint) {
+        guard colW > 0 else { return }
+        let day = Int(p.x / colW)
+        nowLine.lit = overNowLine(p)
+        let block = nowLine.lit ? nil : columns[day]?.block(at: NSPoint(x: p.x - CGFloat(day) * colW, y: p.y))
+        if hovered?.id != block?.id || hovered?.day != day {
+            if let h = hovered { columns[h.day]?.hover = nil }
+            hovered = block.map { (day, $0.id) }
+            columns[day]?.hover = block?.id
+        }
+        let onEdge = block.flatMap { columns[day]?.edge(at: NSPoint(x: p.x - CGFloat(day) * colW, y: p.y), in: $0) } != nil
+        (onEdge ? NSCursor.resizeUpDown : nowLine.lit || block != nil ? NSCursor.pointingHand : NSCursor.arrow).set()
+        if !model.dayOpen, day != selected, link == nil { model.selected = day }
+    }
+    func left() {
+        if let h = hovered { columns[h.day]?.hover = nil }
+        hovered = nil; nowLine.lit = false
+    }
+    private struct Drag {
+        enum Kind { case new, move, top, bottom }
+        var kind: Kind
+        var block: Block?
+        var from: NSPoint
+        var day: Int
+        var start: Int
+        var end: Int
+        var live = false
+    }
+    private var drag: Drag?
+    private let ghost = DragGhost()
+
+    private func minute(_ y: CGFloat) -> Int { Int((y / GridMetrics.perMinute / 15).rounded(.down)) * 15 + GridMetrics.start }
+
+    func pressed(_ p: NSPoint) {
+        guard colW > 0, link == nil else { return }
+        let day = Int(p.x / colW), local = NSPoint(x: p.x - CGFloat(day) * colW, y: p.y)
+        let column = columns[day]
+        if let b = column?.block(at: local), !b.isRoutine {
+            let edge = column?.edge(at: local, in: b)
+            drag = Drag(kind: edge == .top ? .top : edge == .bottom ? .bottom : .move, block: b, from: p, day: b.day, start: b.start, end: b.end)
+        } else {
+            // Your routine is only a background, so an event can be drawn over it.
+            let at = minute(p.y)
+            drag = Drag(kind: .new, block: nil, from: p, day: day, start: at, end: at + 15)
+        }
+    }
+
+    func dragged(_ p: NSPoint) {
+        guard var d = drag else { return }
+        if !d.live {
+            guard hypot(p.x - d.from.x, p.y - d.from.y) > 4 else { return }
+            if d.kind == .new, overNowLine(d.from) || abs(p.y - d.from.y) < 4 { return }
+            if let b = d.block, !b.canMove { return }
+            d.live = true
+            doc.addSubview(ghost)
+        }
+        let top = GridMetrics.start, bottom = GridMetrics.end
+        switch d.kind {
+        case .new:
+            let a = minute(d.from.y), b = minute(p.y)
+            d.start = max(top, min(a, b)); d.end = min(bottom, max(a, b) + 15)
+        case .move:
+            guard let b = d.block else { return }
+            let shift = Int(((p.y - d.from.y) / GridMetrics.perMinute / 15).rounded()) * 15, length = b.end - b.start
+            d.start = min(max(top, b.start + shift), bottom - min(length, bottom - top)); d.end = d.start + length
+            d.day = min(max(0, Int(p.x / colW)), Day.count - 1)
+        case .top: d.start = max(top, min(minute(p.y), d.end - 15))
+        case .bottom: d.end = min(bottom, max(minute(p.y) + 15, d.start + 15))
+        }
+        drag = d
+        ghost.title = d.block?.title ?? "New event"
+        ghost.color = NSColor(hex: d.block?.color ?? model.calendarColor(model.defaultCalendar ?? ""))
+        ghost.time = Clock.range(d.start, d.end)
+        ghost.frame = NSRect(x: CGFloat(d.day) * colW + 3, y: GridMetrics.y(d.start), width: colW - 6, height: CGFloat(d.end - d.start) * GridMetrics.perMinute - 2)
+        ghost.needsDisplay = true
+        if let id = d.block?.id { columns[d.block!.day]?.lifted = id }
+        doc.autoscrollIfNeeded()
+    }
+
+    func released(_ p: NSPoint) {
+        guard let d = drag else { return }
+        drag = nil
+        ghost.removeFromSuperview()
+        if let b = d.block { columns[b.day]?.lifted = nil }
+        guard d.live else { clicked(d.from); return }
+        if let b = d.block { model.moved(b, day: d.day, start: d.start, end: d.end) }
+        else { model.startEvent(day: d.day, from: d.start, to: d.end) }
+    }
+
+    /// A single click never makes an event. It opens what's there, or closes the panel.
+    private func clicked(_ p: NSPoint) {
+        if overNowLine(p) { model.present(from: unit(p)); return }
+        let day = Int(p.x / colW), local = NSPoint(x: p.x - CGFloat(day) * colW, y: p.y)
+        guard let block = columns[day]?.block(at: local) else { model.finishEditing(); return }
+        if block.id == Block.draftID { return }
+        if let task = block.task, columns[day]?.tick(at: local, in: block) == true { model.toggle(task.id) } else { model.open(block) }
+    }
+    func showHovered() {
+        guard let h = hovered, let block = columns[h.day]?.blocks.first(where: { $0.id == h.id }) else { return }
+        model.open(block)
+    }
+
+    // MARK: Moving
+
+    func select(_ day: Int) {
+        let day = min(max(0, day), Day.count - 1)
+        model.selected = day
+        if model.dayOpen { selected = day; glide(to: NSPoint(x: CGFloat(day) * colW, y: offset.y)); return }
+        let x = CGFloat(day) * colW
+        if x < offset.x { glide(to: NSPoint(x: x, y: offset.y)) }
+        else if x + colW > offset.x + area { glide(to: NSPoint(x: x + colW - area, y: offset.y)) }
+    }
+
+    func page(_ by: Int) {
+        guard colW > 0 else { return }
+        if model.dayOpen { select(model.selected + by); return }
+        model.selected += by * shownDays
+        let first = Int((offset.x / colW).rounded())
+        glide(to: NSPoint(x: CGFloat(first + by * shownDays) * colW, y: offset.y))
+    }
+
+    func scrollHours(_ by: CGFloat) { glide(to: NSPoint(x: offset.x, y: offset.y + by * 60 * GridMetrics.perMinute), length: 0.16) }
+
+    /// Swipes come to rest on a whole day.
+    @objc private func settled() {
+        guard colW > 0, link == nil else { return }
+        let day = Int((offset.x / colW).rounded())
+        if model.dayOpen { model.selected = day; selected = day }
+        let x = CGFloat(day) * colW
+        if abs(x - offset.x) > 0.5 { glide(to: NSPoint(x: x, y: offset.y), length: 0.2) }
+    }
+
+    func openDay() {
+        guard colW > 0 else { return }
+        weekFirst = Int((offset.x / colW).rounded())
+        selected = model.selected
+        columns.values.forEach(fill)
+        animate(width: area, x: CGFloat(selected) * area, y: offset.y, length: 0.28)
+    }
+
+    func closeDay() {
+        guard colW > 0 else { return }
+        selected = model.selected
+        shownDays = daysThatFit()
+        let w = (area / CGFloat(shownDays)).rounded(.down)
+        var first = weekFirst ?? Day.monday(selected)
+        if !(first..<(first + shownDays)).contains(selected) { first = shownDays == 7 ? Day.monday(selected) : selected }
+        columns.values.forEach(fill)
+        animate(width: w, x: CGFloat(first) * w, y: offset.y, length: 0.24)
+    }
+
+    private func glide(to p: NSPoint, length: CFTimeInterval = 0.26) { animate(width: colW, x: p.x, y: p.y, length: length) }
+
+    private func animate(width: CGFloat, x: CGFloat, y: CGFloat, length: CFTimeInterval) {
+        let maxY = max(0, GridMetrics.height - bounds.height)
+        animFrom = (colW, offset.x, offset.y)
+        animTo = (width, x, min(max(0, y), maxY))
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { finishAnimation(); return }
+        animLength = length
+        animStart = CACurrentMediaTime()
+        if link == nil {
+            link = displayLink(target: self, selector: #selector(step))
+            link?.add(to: .main, forMode: .common)
+        }
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        let t = min(1, (CACurrentMediaTime() - animStart) / animLength)
+        if t >= 1 { finishAnimation(); return }
+        let e = CGFloat(1 - pow(1 - t, 3))
+        let w = animFrom.w + (animTo.w - animFrom.w) * e
+        // While a day opens, follow its left edge on screen, so it grows out of its own column.
+        let x: CGFloat
+        if animFrom.w != animTo.w {
+            let day = CGFloat(selected)
+            let from = day * animFrom.w - animFrom.x, to = day * animTo.w - animTo.x
+            x = day * w - (from + (to - from) * e)
+        } else { x = animFrom.x + (animTo.x - animFrom.x) * e }
+        setWidth(w, x: x, y: animFrom.y + (animTo.y - animFrom.y) * e)
+    }
+
+    private func finishAnimation() {
+        link?.invalidate(); link = nil
+        setWidth(animTo.w, x: animTo.x, y: animTo.y)
+    }
+}
+
+class FlippedView: NSView { override var isFlipped: Bool { true } }
+
+/// Lets everything but the day pills through to the calendar below.
+final class HeaderBox: FlippedView {
+    weak var grid: CalendarGrid?
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let p = convert(point, from: superview)
+        return subviews.contains { $0.frame.contains(p) } ? self : nil
+    }
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if let pill = subviews.compactMap({ $0 as? DayHeader }).first(where: { $0.frame.contains(p) }) { grid?.headerClicked(pill.day) }
+    }
+    override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
+}
+
+final class GridDocument: FlippedView {
+    weak var grid: CalendarGrid?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    override func mouseMoved(with e: NSEvent) { grid?.moved(convert(e.locationInWindow, from: nil)) }
+    override func mouseExited(with e: NSEvent) { grid?.left() }
+    override func mouseDown(with e: NSEvent) {
+        window?.makeFirstResponder(nil)
+        grid?.pressed(convert(e.locationInWindow, from: nil))
+    }
+    override func mouseDragged(with e: NSEvent) { grid?.dragged(convert(e.locationInWindow, from: nil)) }
+    override func mouseUp(with e: NSEvent) { grid?.released(convert(e.locationInWindow, from: nil)) }
+    /// Dragging past the top or bottom brings more hours into view.
+    func autoscrollIfNeeded() { if let e = NSApp.currentEvent, e.type == .leftMouseDragged { autoscroll(with: e) } }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        frame.contains(point) ? self : nil
+    }
+}

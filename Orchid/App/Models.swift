@@ -1,0 +1,210 @@
+import Foundation
+
+/// Days are counted from a fixed Monday, so a day is just an Int everywhere in the app.
+/// Orchid's day runs from 4 AM to 4 AM: a late night belongs to the day it started.
+enum Day {
+    static let startHour = 4
+    static let count = 3653
+    static let calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = .autoupdatingCurrent
+        return c
+    }()
+    static var base: Date { calendar.date(from: DateComponents(year: 2022, month: 1, day: 3))! }
+
+    static func index(calendarDay date: Date) -> Int {
+        calendar.dateComponents([.day], from: base, to: calendar.startOfDay(for: date)).day ?? 0
+    }
+    static func date(_ index: Int) -> Date { calendar.date(byAdding: .day, value: index, to: base)! }
+    static func weekday(_ index: Int) -> Int { ((index % 7) + 7) % 7 } // 0 = Monday
+    static func monday(_ index: Int) -> Int { index - weekday(index) }
+
+    /// The day `date` belongs to, and minutes since that day's midnight (24:30 is 1470).
+    static func split(_ date: Date) -> (day: Int, minute: Int) {
+        let c = calendar.dateComponents([.hour, .minute], from: date)
+        let minute = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        let day = index(calendarDay: date)
+        return minute < startHour * 60 ? (day - 1, minute + 1440) : (day, minute)
+    }
+    /// The moment `minute` minutes into `day`, by the clock on the wall.
+    static func moment(_ day: Int, _ minute: Int) -> Date {
+        let d = date(day + minute / 1440)
+        return calendar.date(bySettingHour: (minute % 1440) / 60, minute: minute % 60, second: 0, of: d) ?? d.addingTimeInterval(Double(minute % 1440) * 60)
+    }
+    static var today: Int { split(Date()).day }
+    static var nowMinute: Int { split(Date()).minute }
+}
+
+enum Clock {
+    static var uses24: Bool { UserDefaults.standard.object(forKey: "uses24") as? Bool ?? true }
+
+    static func short(_ minute: Int) -> String {
+        let h = (minute / 60) % 24, m = minute % 60
+        if uses24 { return String(format: "%02d:%02d", h, m) }
+        let h12 = h % 12 == 0 ? 12 : h % 12
+        return (m == 0 ? "\(h12)" : String(format: "%d:%02d", h12, m)) + (h < 12 ? " AM" : " PM")
+    }
+    static func range(_ a: Int, _ b: Int) -> String { short(a) + "–" + short(b) }
+    static func length(_ minutes: Int) -> String {
+        let h = minutes / 60, m = minutes % 60
+        return h == 0 ? "\(m)m" : m == 0 ? "\(h)h" : "\(h)h \(m)m"
+    }
+}
+
+struct Area: Codable, Identifiable, Hashable {
+    var key: String
+    var name: String
+    var color: String
+    var task: Bool
+    var id: String { key }
+}
+
+struct RoutineBlock: Codable, Hashable {
+    var days: [Int]
+    var start: Int
+    var end: Int
+    var area: String
+    var title: String
+    var note: String
+    var open: Bool
+}
+
+struct SleepTimes: Codable, Hashable {
+    var wake: Int
+    var bed: Int
+}
+
+struct OrchidTask: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var title: String
+    var area: String
+    var minutes: Int = 0
+    var day: Int?
+    var due: Int?
+    var start: Int?
+    var doneAt: Date?
+    var isDone: Bool { doneAt != nil }
+}
+
+struct CalendarInfo: Identifiable, Hashable {
+    var id: String
+    var title: String
+    var account: String
+    var color: String
+    var editable: Bool
+}
+
+struct CalendarEvent: Identifiable, Hashable {
+    var id: String
+    var title: String
+    var calendarID: String
+    var calendarName: String
+    var color: String
+    var day: Int
+    var start: Int
+    var end: Int
+    var allDay: Bool
+    var repeats: Bool
+    var cancelled: Bool
+    var editable: Bool
+    /// Everything the details panel shows and can change.
+    var details: EventDraft
+}
+
+enum Repeat: String, CaseIterable, Hashable {
+    case never = "Doesn't repeat", daily = "Every day", weekdays = "Every weekday", weekly = "Every week"
+    case biweekly = "Every 2 weeks", monthly = "Every month", yearly = "Every year"
+    /// A rule made elsewhere that Orchid can't describe. It's kept as it is.
+    case custom = "Custom"
+}
+
+enum RepeatScope { case this, following, all }
+
+struct Guest: Hashable, Identifiable {
+    var name: String
+    var status: String
+    var id: String { name }
+}
+
+/// An event being made or changed.
+struct EventDraft: Hashable {
+    var eventID: String?
+    /// The start this event had when it was loaded, which is how one repeat of a series is found again.
+    var originalStart: Date?
+    var title = ""
+    var calendarID = ""
+    var start: Date
+    var end: Date
+    var allDay = false
+    var repeats = Repeat.never
+    var location = ""
+    var notes = ""
+    var url = ""
+    var guests: [Guest] = []
+    var isNew: Bool { eventID == nil }
+
+    /// Moves the start and keeps the length.
+    mutating func move(start new: Date) { end = new.addingTimeInterval(end.timeIntervalSince(start)); start = new }
+}
+
+/// Anything drawn on the grid.
+struct Block: Identifiable, Hashable {
+    enum Kind: Hashable {
+        case routine(RoutineBlock)
+        case event(CalendarEvent)
+        case task(OrchidTask)
+        case draft
+    }
+    static let draftID = "draft"
+    var id: String
+    var kind: Kind
+    var title: String
+    var color: String
+    var day: Int
+    var start: Int
+    var end: Int
+    var column = 0
+    var columns = 1
+    /// Whether routine and real blocks overlap here, so each side takes half.
+    var shared = false
+
+    var isRoutine: Bool { if case .routine = kind { return true } else { return false } }
+    var event: CalendarEvent? { if case .event(let e) = kind { return e } else { return nil } }
+    var canMove: Bool { event?.editable ?? (task != nil) }
+    var task: OrchidTask? { if case .task(let t) = kind { return t } else { return nil } }
+
+    func overlaps(_ other: Block) -> Bool { start < other.end && other.start < end }
+}
+
+enum BlockLayout {
+    /// Puts overlapping blocks side by side, the same way the planner does.
+    static func pack(_ blocks: [Block]) -> [Block] {
+        let items = blocks.sorted { ($0.start, -$0.end) < ($1.start, -$1.end) }
+        var out: [Block] = [], cluster: [Block] = [], ends: [Int] = [], end = Int.min
+        func flush() {
+            for var b in cluster { b.columns = max(1, ends.count); out.append(b) }
+            cluster = []; ends = []
+        }
+        for var item in items {
+            if item.start >= end { flush() }
+            if let free = ends.firstIndex(where: { $0 <= item.start }) {
+                item.column = free; ends[free] = item.end
+            } else {
+                item.column = ends.count; ends.append(item.end)
+            }
+            cluster.append(item)
+            end = max(end, item.end)
+        }
+        flush()
+        return out
+    }
+
+    static func day(routine: [Block], real: [Block]) -> [Block] {
+        let packed = pack(real)
+        return routine.map { r in
+            var r = r; r.shared = packed.contains { $0.overlaps(r) }; return r
+        } + packed.map { b in
+            var b = b; b.shared = routine.contains { $0.overlaps(b) }; return b
+        }
+    }
+}

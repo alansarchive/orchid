@@ -1,0 +1,18 @@
+name: Build
+on:
+  workflow_dispatch:
+  push:
+    paths: ["Orchid/**", "Config/**", "Orchid.xcodeproj/**", ".github/workflows/build.yml"]
+concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  beta:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Orchid Beta
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -configuration Beta -derivedDataPath build ARCHS=arm64 build 2>&1 | grep -E "error:|warning: .*\.swift|\.swift.*warning:|BUILD|xcodebuild:" 

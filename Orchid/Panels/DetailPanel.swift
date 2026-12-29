@@ -1,0 +1,100 @@
+import SwiftUI
+
+struct DetailPanel: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    if let e = model.detail?.event, e.editable {
+                        Button { model.deleteEvent(e) } label: { Image(systemName: "trash").frame(width: 30, height: 30) }.buttonStyle(.plain).foregroundStyle(Color.mute).help("Delete (⌫)")
+                    }
+                    Spacer()
+                    Button { model.closePanel() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30) }
+                        .buttonStyle(.plain).foregroundStyle(Color.mute).help("Close without saving (Esc)")
+                }
+                if model.draft != nil { EventEditor(model: model, editable: model.detail?.event?.editable ?? true) }
+                else if let b = model.detail { summary(b) }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+        }
+        .scrollIndicators(.never)
+    }
+
+    @ViewBuilder private func summary(_ b: Block) -> some View {
+        Text(b.title).font(Theme.text(22, .semibold)).textSelection(.enabled)
+        Text(Day.date(b.day).formatted(.dateTime.weekday(.wide).month().day()) + " · " + Clock.range(b.start, b.end)).foregroundStyle(Color.sky)
+        if case .routine(let r) = b.kind {
+            Label(model.area(r.area).name, systemImage: "circle.fill").foregroundStyle(Color(hex: b.color))
+            if !r.note.isEmpty { Text(r.note).foregroundStyle(Color.mute) }
+        }
+        if let t = b.task { TaskRow(model: model, task: t) }
+    }
+}
+
+struct EventEditor: View {
+    @Bindable var model: AppModel
+    let editable: Bool
+    @FocusState private var titleFocused: Bool
+
+    private var draft: EventDraft { model.draft ?? EventDraft(start: Date(), end: Date()) }
+    private func bind<T>(_ key: WritableKeyPath<EventDraft, T>) -> Binding<T> {
+        Binding(get: { draft[keyPath: key] }, set: { v in model.editDraft { $0[keyPath: key] = v } })
+    }
+    /// An all-day event's end is shown as its last day.
+    private var start: Binding<Date> { Binding(get: { draft.start }, set: { v in model.editDraft { $0.move(start: v) } }) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            TextField("Event title", text: bind(\.title), axis: .vertical)
+                .textFieldStyle(.plain).font(Theme.text(22, .semibold)).lineLimit(1...4)
+                .focused($titleFocused)
+                .onSubmit { model.saveDraft() }
+
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("All day", isOn: bind(\.allDay))
+                DatePicker("Starts", selection: start, displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
+                DatePicker("Ends", selection: bind(\.end), in: draft.start..., displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
+                Picker("Repeats", selection: bind(\.repeats)) {
+                    ForEach(Repeat.allCases.filter { $0 != .custom || draft.repeats == .custom }, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            }
+            Divider().overlay(Color.line)
+            Picker("Calendar", selection: bind(\.calendarID)) {
+                ForEach(model.calendars.filter { $0.editable || $0.id == draft.calendarID }) { c in
+                    Label { Text(c.title) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(hex: c.color)) }.tag(c.id)
+                }
+            }
+            field("mappin.and.ellipse", "Location", \.location)
+            field("link", "Link", \.url)
+            if let link = URL(string: draft.url), link.scheme == "https" { Link("Open link", destination: link).font(Theme.text(13, .semibold)) }
+            if !draft.guests.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Guests").font(Theme.text(13, .semibold)).foregroundStyle(Color.mute)
+                    ForEach(draft.guests) { g in HStack { Text(g.name).lineLimit(1); Spacer(); Text(g.status).foregroundStyle(Color.mute).font(Theme.text(12.5)) } }
+                }
+            }
+            field("text.alignleft", "Notes", \.notes, lines: 3...12)
+
+            if editable {
+                Button { model.saveDraft() } label: { Text(draft.isNew ? "Add event" : "Save").font(Theme.text(14, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 4) }
+                    .buttonStyle(.glassProminent).keyboardShortcut(.return, modifiers: .command)
+            } else {
+                Text("This one belongs to someone else, so it can't be changed here.").font(Theme.text(13)).foregroundStyle(Color.mute)
+            }
+        }
+        .disabled(!editable)
+        .onAppear { if draft.isNew { titleFocused = true } }
+        .onKeyPress(.escape) { model.closePanel(); return .handled }
+    }
+
+    private func field(_ symbol: String, _ name: String, _ key: WritableKeyPath<EventDraft, String>, lines: ClosedRange<Int> = 1...3) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(Color.mute).frame(width: 16)
+            TextField(name, text: bind(key), axis: .vertical).textFieldStyle(.plain).lineLimit(lines)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(Color.sky.opacity(0.07), in: .rect(cornerRadius: 10))
+    }
+}
