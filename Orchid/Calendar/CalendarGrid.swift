@@ -42,6 +42,7 @@ final class CalendarGrid: NSView {
 
     /// The open day is a second grid, a single day wide, on its own card over the week.
     let isDay: Bool
+    private var inFront: Bool { model.dayOpen == isDay }
 
     init(model: AppModel, isDay: Bool = false) {
         self.isDay = isDay
@@ -288,8 +289,10 @@ final class CalendarGrid: NSView {
 
         let lead = Int((x / colW).rounded())
         let days = lead...min(Day.count - 1, lead + (isDay ? 1 : shownDays) - 1)
-        if days != model.visible, link == nil, slide == nil {
-            DispatchQueue.main.async { [model] in
+        // Only the calendar in front says which days are showing.
+        if inFront, days != model.visible, link == nil, slide == nil {
+            DispatchQueue.main.async { [weak self, model] in
+                guard self?.inFront == true else { return }
                 if model.visible != days { model.visible = days }
                 model.need(days)
             }
@@ -541,6 +544,7 @@ final class CalendarGrid: NSView {
     /// Swipes come to rest on a whole day.
     @objc private func settled() {
         scrolling = false
+        guard inFront, colW > 0 else { return }
         guard colW > 0, link == nil else { return }
         let day = Int((offset.x / colW).rounded())
         if isDay { model.selected = day; selected = day }
@@ -555,7 +559,8 @@ final class CalendarGrid: NSView {
         guard colW > 0 else { return }
         if link != nil { finishAnimation() }
         move(to: NSPoint(x: CGFloat(day) * colW, y: y)); refresh()
-        columns.values.forEach { fill($0); $0.displayIfNeeded() }
+        columns.values.forEach(fill)
+        columns[day]?.displayIfNeeded()
         layoutSubtreeIfNeeded()
     }
     /// The week behind it, with the day in view for the card to go back to.

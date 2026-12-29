@@ -235,7 +235,7 @@ final class StageView: FlippedView {
         // Only what's on screen has to follow along.
         if link == nil || (month.isHidden && !week.isHidden) { put(week, c) }
         put(veil, c); put(dayCard, c)
-        if !dayCard.isHidden || link == nil { put(day, dayCard.bounds) }
+        if !dayCard.isHidden { put(day, dayCard.bounds) }
         if !month.isHidden { put(month, c) }
         put(bar, NSRect(x: c.maxX - 8 - bar.fit.width, y: c.minY + 8, width: bar.fit.width, height: bar.fit.height))
         put(close, NSRect(x: c.maxX - 14 - close.fit.width, y: c.minY + 8, width: close.fit.width, height: close.fit.height))

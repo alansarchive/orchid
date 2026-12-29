@@ -22,6 +22,7 @@ jobs:
           (D="build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta"; "$D" -demo YES -bench YES > /tmp/bench.txt 2>&1 & P=$!; for i in $(seq 40); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null; grep BENCH /tmp/bench.txt) || true
           [ $R != 0 ] || { grep -q 'CHANGE POST .*sendUpdates=all.*"email": "jordan@example.com".*"location": "Blue Door Books, 12 Main St"' /tmp/google.txt && grep -q 'CHANGE PATCH .*events/sync .*UNTIL=' /tmp/google.txt; } || { echo "error: Google wasn't sent the right thing"; R=1; }
           sed -n '/@@TREE$/,/@@TREEEND/p' /tmp/log.txt | cut -c1-180 | head -150
+          for f in ~/Library/Logs/DiagnosticReports/Orchid*.ips; do [ -f "$f" ] && python3 Tools/crash.py "$f"; done
           exit $R
       - name: Pictures
         if: always()
