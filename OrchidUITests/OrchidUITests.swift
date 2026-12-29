@@ -1,120 +1,58 @@
 import XCTest
 
-/// Uses the app the way a person does, on made-up calendars.
+/// The checker's tests: each one tries a difference from the planner that was found by reading the code. Not for merging.
 final class OrchidUITests: XCTestCase {
     private var app: XCUIApplication!
     private var window: XCUIElement { app.windows.firstMatch }
-
-    override func setUp() {
-        continueAfterFailure = true
-        if !name.contains("Google") { launch() }
-    }
-
     private func launch(_ more: [String] = []) {
         app = XCUIApplication()
         app.launchArguments = ["-demo", "YES", "-tasks", "YES", "-sidebar", "YES", "-ApplePersistenceIgnoreState", "YES"] + more
         app.launch()
-        XCTAssertTrue(window.waitForExistence(timeout: 20))
-        sleep(2)
+        XCTAssertTrue(window.waitForExistence(timeout: 20)); sleep(2)
     }
-
+    override func setUp() { continueAfterFailure = true }
     private func shot(_ name: String) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("orchid-shots")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appendingPathComponent(name + ".png"))
     }
-    private func block(_ start: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch }
     private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+    private func key(_ k: String) { app.typeKey(k, modifierFlags: []); sleep(1) }
+    private func block(_ s: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", s)).firstMatch }
 
-    func test1Views() {
-        shot("1-week")
-        app.typeKey("m", modifierFlags: []); sleep(1); shot("2-month")
-        app.typeKey("w", modifierFlags: []); sleep(1)
-        app.typeKey(" ", modifierFlags: []); sleep(1); shot("3-day")
-        app.typeKey(.escape, modifierFlags: []); sleep(1)
-        app.typeKey("s", modifierFlags: []); app.typeKey("s", modifierFlags: .command); sleep(1); shot("4-only-calendar")
+    func test1TodayFromOpenDay() {
+        launch(); key("t"); shot("c1-week-before"); key(" "); shot("c1-day-open"); key("t"); sleep(1); shot("c1-after-T")
     }
-
-    func test2DragMakesAnEvent() {
-        app.typeKey("t", modifierFlags: []); sleep(1)
-        let title = app.textFields["Event title"].exists ? app.textFields["Event title"] : app.textViews.firstMatch
-        XCTAssertFalse(title.exists)
-        at(0.45, 0.90).click(); sleep(1)
-        XCTAssertFalse(title.exists, "a click on empty time must not make an event")
+    func test2TodayFromMonth() {
+        launch(); key("m"); key("t"); shot("c2-after-T")
+    }
+    func test3PullShutLosesDraft() {
+        launch(); key("t")
         at(0.45, 0.88).press(forDuration: 0.1, thenDragTo: at(0.45, 0.95)); sleep(1)
-        shot("5-new-event")
-        app.typeText("Made by dragging"); sleep(1)
-        app.typeKey(.return, modifierFlags: []); sleep(1)
-        let made = block("Made by dragging")
-        let found = made.waitForExistence(timeout: 5)
-        shot("6-saved")
-        if !found { print("@@TREE\n" + app.debugDescription + "\n@@TREEEND"); return XCTFail("the new event isn't there") }
-
-        let before = made.label
-        made.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: at(0.30, 0.70)); sleep(1)
-        XCTAssertNotEqual(block("Made by dragging").label, before, "dragging moves it")
-        shot("7-moved")
-        app.typeKey("z", modifierFlags: .command); sleep(1)
-        XCTAssertEqual(block("Made by dragging").label, before, "Command Z puts it back")
-
-        block("Made by dragging").click(); sleep(1); shot("8-details")
-        app.typeKey(.escape, modifierFlags: []); sleep(1)
-    }
-
-    func test3Present() {
-        app.menuBars.menuBarItems["View"].click()
-        app.menuItems["Present"].click(); sleep(3); shot("9-present")
-        app.typeKey(" ", modifierFlags: []); sleep(1); shot("10-back")
-    }
-
-    func test5ResizeAndBubble() {
+        app.typeText("Keep me"); sleep(1); shot("c3-typed")
         let edge = app.descendants(matching: .any)["Resize the panel"].firstMatch
         XCTAssertTrue(edge.exists)
-        let was = edge.frame.midX, grab = edge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-        grab.press(forDuration: 0.1, thenDragTo: grab.withOffset(CGVector(dx: -90, dy: 0))); sleep(1)
-        XCTAssertEqual(edge.frame.midX, was - 90, accuracy: 12, "the panel follows its edge")
-        shot("16-wider")
-        edge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).doubleTap(); sleep(1)
-        XCTAssertEqual(edge.frame.midX, was, accuracy: 4, "double-click gives the normal width")
-        app.typeKey("s", modifierFlags: []); sleep(1); shot("17-closed")
-        app.typeKey("s", modifierFlags: []); sleep(1)
-        XCTAssertEqual(edge.frame.midX, was, accuracy: 4)
-        app.typeKey("t", modifierFlags: []); sleep(1)
-        at(0.20, 0.45).hover()
-        for y in stride(from: 0.30, to: 0.50, by: 0.01) { at(0.20, y).hover(); if y > 0.33 && y < 0.38 { shot("18-line-\(Int(y * 100))") } }
+        let grab = edge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        grab.press(forDuration: 0.1, thenDragTo: grab.withOffset(CGVector(dx: 330, dy: 0))); sleep(2)
+        shot("c3-pulled-shut")
+        XCTAssertTrue(block("Keep me").exists, "CHECK pulling the panel shut keeps the typed event")
     }
-
-    /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.
-    func test4Google() {
-        launch(["-fakeGoogle", "YES", "-defaultCalendar", "google|me@example.com|me@example.com"])
-        app.typeKey("t", modifierFlags: []); sleep(1)
-        XCTAssertTrue(block("Team sync").waitForExistence(timeout: 5))
-        at(0.45, 0.88).press(forDuration: 0.1, thenDragTo: at(0.45, 0.95)); sleep(1)
-        app.typeText("Coffee"); sleep(1)
-        let guests = app.textFields["Add guests"]
-        XCTAssertTrue(guests.exists)
-        guests.click(); app.typeText("jo")
-        let jordan = app.buttons["Jordan Lee, jordan@example.com"]
-        XCTAssertTrue(jordan.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Jo Park, jo.park@example.com"].exists, "someone who only sent mail is suggested")
-        shot("11-guests")
-        jordan.click()
-        app.textFields["Location"].click(); app.typeText("blue")
-        let place = app.buttons["Blue Door Books, 12 Main St"]
-        XCTAssertTrue(place.waitForExistence(timeout: 5)); shot("12-place")
-        place.click(); sleep(1)
-        app.buttons["Add event"].click()
-        let send = app.windows.buttons["Send email"].firstMatch
-        XCTAssertTrue(send.waitForExistence(timeout: 5)); shot("13-ask")
-        send.click(); sleep(2)
-        XCTAssertTrue(block("Coffee").exists); shot("14-google")
-
-        block("Team sync").click(); sleep(1); shot("15-series")
-        app.typeKey(.escape, modifierFlags: []); sleep(1)
-        block("Team sync").click(); sleep(1)
-        app.buttons["Delete (⌫)"].firstMatch.exists ? app.buttons["Delete (⌫)"].firstMatch.click() : app.buttons["Delete"].firstMatch.click()
-        let later = app.windows.buttons["This and later ones"].firstMatch
-        XCTAssertTrue(later.waitForExistence(timeout: 5)); later.click(); sleep(2)
-        XCTAssertFalse(block("Team sync").exists)
+    func test4EnterTwice() {
+        launch(["-tasks", "NO"]); key("t")
+        let e = block("Concert"); print("CHECK concert", e.exists)
+        if e.exists { e.click(); sleep(1); shot("c4-open"); app.typeKey(.escape, modifierFlags: []); sleep(1); key("\r"); shot("c4-enter-once"); key("\r"); shot("c4-enter-twice") }
+    }
+    func test5BracketsInDay() {
+        launch(); key("t"); key(" "); key("]"); shot("c5-day-next")
+    }
+    func test6RelaunchInPresent() {
+        launch(["-presenting", "YES"]); shot("c6-present-start")
+        app.typeKey("s", modifierFlags: .command); sleep(1); app.typeKey("m", modifierFlags: []); sleep(1); app.typeKey(" ", modifierFlags: []); sleep(2); shot("c6-after-keys")
+    }
+    func test7SmallWindowAndHelp() {
+        launch(); key("?"); shot("c7-help"); app.typeKey(.escape, modifierFlags: []); sleep(1)
+        let corner = at(1, 1).withOffset(CGVector(dx: -2, dy: -2))
+        corner.press(forDuration: 0.2, thenDragTo: at(0.45, 0.9)); sleep(2); shot("c7-small")
+        key("s"); shot("c7-small-no-tasks")
     }
 }
