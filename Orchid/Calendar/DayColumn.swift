@@ -3,7 +3,7 @@ import AppKit
 /// One day, drawn into a single layer.
 final class DayColumn: FlippedView {
     let day: Int
-    var blocks: [Block] = []
+    var blocks: [Block] = [] { didSet { spoken = [] } }
     var today = false
     var past = false
     var picked = false
@@ -48,15 +48,19 @@ final class DayColumn: FlippedView {
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
     override func accessibilityLabel() -> String? { Day.date(day).formatted(date: .complete, time: .omitted) }
-    /// Kept here because macOS doesn't hold on to the elements it is given.
+    /// Kept while the blocks stay the same, because macOS doesn't hold on to the elements it is given.
     private var spoken: [NSAccessibilityElement] = []
     override func accessibilityChildren() -> [Any]? {
-        spoken = blocks.map { b in
-            let r = rect(b)
-            let e = NSAccessibilityElement.element(withRole: .button, frame: .zero, label: "\(b.title), \(Clock.range(b.start, b.end))", parent: self) as! NSAccessibilityElement
-            e.setAccessibilityFrame(window?.convertToScreen(convert(r, to: nil)) ?? .zero)
-            return e
+        if spoken.count != blocks.count {
+            spoken = blocks.map { b in
+                let e = NSAccessibilityElement()
+                e.setAccessibilityRole(.button)
+                e.setAccessibilityLabel("\(b.title), \(Clock.range(b.start, b.end))")
+                e.setAccessibilityParent(self)
+                return e
+            }
         }
+        for (e, b) in zip(spoken, blocks) { e.setAccessibilityFrame(window?.convertToScreen(convert(rect(b), to: nil)) ?? .zero) }
         return spoken
     }
 
