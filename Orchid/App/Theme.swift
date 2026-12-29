@@ -13,6 +13,9 @@ enum Theme {
     static let hour = NSColor(hex: "#ffe45c")
     static let darkInk = NSColor(hex: "#062039")
 
+    /// Tints the clear glass of the toolbar and day pills.
+    static let glass = NSColor(hex: "#123456").withAlphaComponent(0.62)
+
     static let gap: CGFloat = 8
     static let radius: CGFloat = 14
     static let sidebar: CGFloat = 76

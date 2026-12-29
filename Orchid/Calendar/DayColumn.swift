@@ -8,7 +8,7 @@ final class DayColumn: FlippedView {
     var past = false
     var picked = false
     var big = false
-    var sleep: SleepTimes?
+    var sleep: SleepTimes? { didSet { if sleep != oldValue { placeMarks() } } }
     var hover: String? { didSet { if hover != oldValue { needsDisplay = true } } }
 
     /// The block being dragged, drawn faintly where it was.
@@ -84,7 +84,9 @@ final class DayColumn: FlippedView {
         if w > 60 { layer?.contentsCenter = CGRect(x: (w - 41) / w, y: 0, width: 2 / w, height: 1) }
         if today { Theme.sky.withAlphaComponent(0.06).setFill(); bounds.fill() }
         else if past { NSColor.black.withAlphaComponent(0.12).setFill(); bounds.fill() }
-        if picked { Theme.sky.withAlphaComponent(0.05).setFill(); bounds.fill() }
+        if picked {
+            Theme.sky.withAlphaComponent(0.07).setFill(); bounds.fill()
+        }
 
         Theme.line.setFill()
         NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
@@ -96,6 +98,10 @@ final class DayColumn: FlippedView {
             if b.id == lifted { NSGraphicsContext.current?.cgContext.setAlpha(0.35) }
             draw(b)
             NSGraphicsContext.restoreGraphicsState()
+        }
+        if picked {
+            Theme.sky.withAlphaComponent(0.45).setFill()
+            for x in [0, w - 1] { NSRect(x: x, y: 0, width: 1, height: bounds.height).fill() }
         }
         if let sleep { drawSleep(sleep.wake, wake: true); drawSleep(sleep.bed, wake: false) }
     }
@@ -182,27 +188,39 @@ final class DayColumn: FlippedView {
         NSColor.white.setStroke(); check.stroke()
     }
 
-    private static let rooster = Bundle.main.url(forResource: "rooster", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
-    private static let owl = Bundle.main.url(forResource: "owl", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
-
-    /// Wake and lights-out: a wavy line with its little animal.
-    private func drawSleep(_ minute: Int, wake: Bool) {
-        let y = GridMetrics.y(minute), color = NSColor(hex: wake ? "#ff5a36" : "#5ef2a6"), w = bounds.width
-        let wave = NSBezierPath(), step = max(6, w / 24)
-        wave.move(to: NSPoint(x: 0, y: y))
-        var x: CGFloat = 0, up = true
-        while x < w {
-            let mid = x + step / 2, next = x + step
-            wave.curve(to: NSPoint(x: next, y: y), controlPoint1: NSPoint(x: mid, y: y + (up ? -5 : 5)), controlPoint2: NSPoint(x: mid, y: y + (up ? -5 : 5)))
-            x = next; up.toggle()
+    // The rooster and owl live in small views of their own, over the drawing, so they can move.
+    private var marks: [SleepMark] = []
+    private func placeMarks() {
+        marks.forEach { $0.removeFromSuperview() }
+        marks = []
+        guard let sleep else { return }
+        for (minute, wake) in [(sleep.wake, true), (sleep.bed, false)] {
+            let m = SleepMark(wake: wake)
+            m.frame = NSRect(x: 0, y: GridMetrics.y(minute) - 44, width: bounds.width, height: 60)
+            addSubview(m); marks.append(m)
         }
-        wave.lineWidth = 2.5; wave.lineCapStyle = .round
-        color.setStroke(); wave.stroke()
+    }
+    override func setFrameSize(_ s: NSSize) {
+        super.setFrameSize(s)
+        for m in marks { m.setFrameSize(NSSize(width: s.width, height: 60)) }
+    }
+    /// Wakes the rooster or the owl if the mouse is on it or its line.
+    func stir(_ p: NSPoint?) {
+        for m in marks { m.awake = p.map { m.isUnder($0) } ?? false }
+    }
 
-        (wake ? Self.rooster : Self.owl)?.draw(in: NSRect(x: w - 38, y: y - 34, width: 34, height: 34), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    private func drawSleep(_ minute: Int, wake: Bool) {
+        let y = GridMetrics.y(minute), color = SleepMark.color(wake), w = bounds.width
+        NSGraphicsContext.saveGraphicsState()
+        let glow = NSShadow(); glow.shadowColor = color.withAlphaComponent(0.7); glow.shadowBlurRadius = 5; glow.shadowOffset = .zero; glow.set()
+        let wave = NSBezierPath(cgPath: SleepMark.wave(width: w, y: y, up: -1))
+        wave.lineWidth = 3; wave.lineCapStyle = .round
+        color.setStroke(); wave.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+
         let text = NSAttributedString(string: (wake ? "Wake " : "Lights out ") + Clock.short(minute), attributes: [.font: Theme.font(11, .bold), .foregroundColor: color])
         let size = text.size()
-        guard size.width + 60 < w else { return }
+        guard size.width + 46 < w else { return }
         let tag = NSRect(x: w - 42 - size.width - 14, y: y - 23, width: size.width + 14, height: 17)
         let pill = NSBezierPath(roundedRect: tag, xRadius: 8.5, yRadius: 8.5)
         Theme.window.setFill(); pill.fill()
@@ -212,42 +230,121 @@ final class DayColumn: FlippedView {
 }
 
 /// The hours down the left edge.
-final class HourAxis: FlippedView {
+final class HourAxis: NSView {
     /// Hours next to the current-time pill make room for it.
-    var near = 0 { didSet { if near != oldValue { needsDisplay = true } } }
+    var near = 0 { didSet { if near != oldValue { for b in bubbles { b.layer.opacity = b.opacity(near, mini) } } } }
+    /// Small and out of the way while the days are swiped.
+    var mini = false { didSet { if mini != oldValue { bubbles.forEach { $0.shrink(mini, near) } } } }
+    private var bubbles: [Bubble] = []
+    private var style: Bool?
 
-    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true; layerContentsRedrawPolicy = .onSetNeedsDisplay }
+    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true; layerContentsRedrawPolicy = .never }
     required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ p: NSPoint) -> NSView? { nil }
 
-    override func draw(_ dirty: NSRect) {
-        for m in stride(from: GridMetrics.start + 60, to: GridMetrics.end, by: 60) where abs(m - near) >= 14 {
+    /// Makes the bubbles, again if the clock changes between 24 hours and AM/PM.
+    func build() {
+        guard style != Clock.uses24, let layer else { return }
+        style = Clock.uses24
+        bubbles.forEach { $0.layer.removeFromSuperlayer() }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        bubbles = stride(from: GridMetrics.start + 60, to: GridMetrics.end, by: 60).map { m in
             let h = (m / 60) % 24
-            let label = Clock.uses24 ? String(format: "%02d", h) : "\(h % 12 == 0 ? 12 : h % 12)" + (h < 12 ? "a" : "p")
-            let text = NSAttributedString(string: label, attributes: [.font: Theme.font(11, .heavy), .foregroundColor: NSColor(hex: "#1a1400")])
-            let s = text.size(), y = GridMetrics.y(m)
-            let r = NSRect(x: (bounds.width - s.width - 14) / 2, y: y - 9, width: s.width + 14, height: 18)
-            Theme.hour.setFill()
-            NSBezierPath(roundedRect: r, xRadius: 9, yRadius: 9).fill()
-            text.draw(at: NSPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2))
+            let b = Clock.uses24 ? Bubble(m, String(format: "%02d", h), ":00") : Bubble(m, "\(h % 12 == 0 ? 12 : h % 12)", h < 12 ? " AM" : " PM")
+            b.layer.position = CGPoint(x: 5, y: GridMetrics.height - GridMetrics.y(m))
+            b.layer.opacity = b.opacity(near, mini)
+            layer.addSublayer(b.layer)
+            return b
+        }
+        CATransaction.commit()
+    }
+
+    private final class Bubble {
+        let layer = CALayer(), minute: Int
+        private let tail = CATextLayer(), head = CATextLayer()
+        private let full: CGFloat, small: CGFloat
+
+        init(_ minute: Int, _ hour: String, _ rest: String) {
+            self.minute = minute
+            let ink = NSColor(hex: "#1a1400")
+            let a = NSAttributedString(string: hour, attributes: [.font: Theme.font(11, .heavy), .foregroundColor: ink])
+            let b = NSAttributedString(string: rest, attributes: [.font: Theme.font(9.5, .heavy), .foregroundColor: ink])
+            let wa = ceil(a.size().width), wb = ceil(b.size().width)
+            full = wa + wb + 12; small = wa + 10
+            layer.anchorPoint = CGPoint(x: 0, y: 0.5)
+            layer.bounds = CGRect(x: 0, y: 0, width: full, height: 17)
+            layer.backgroundColor = Theme.hour.cgColor; layer.cornerRadius = 8.5
+            layer.shadowColor = .black; layer.shadowOpacity = 0.35; layer.shadowRadius = 4; layer.shadowOffset = CGSize(width: 0, height: -2)
+            for (l, t, x, w, dy) in [(head, a, CGFloat(6), wa, CGFloat(0)), (tail, b, 6 + wa, wb, -0.5)] {
+                l.string = t; l.contentsScale = 2
+                l.frame = CGRect(x: x, y: (17 - t.size().height) / 2 + dy, width: w + 1, height: t.size().height)
+                layer.addSublayer(l)
+            }
+        }
+        func opacity(_ near: Int, _ mini: Bool) -> Float { abs(minute - near) < 22 ? 0 : mini ? 0.85 : 1 }
+
+        func shrink(_ mini: Bool, _ near: Int) {
+            let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            func go(_ l: CALayer, _ key: String, _ to: Any, _ length: CFTimeInterval, bounce: Bool = true) {
+                let a = CABasicAnimation(keyPath: key)
+                a.fromValue = l.presentation()?.value(forKeyPath: key) ?? l.value(forKeyPath: key)
+                a.toValue = to; a.duration = still ? 0.01 : length
+                // Past its size and back, when it returns.
+                a.timingFunction = bounce ? CAMediaTimingFunction(controlPoints: 0.34, 1.56, 0.64, 1) : CAMediaTimingFunction(name: .easeOut)
+                CATransaction.begin(); CATransaction.setDisableActions(true); l.setValue(to, forKeyPath: key); CATransaction.commit()
+                l.add(a, forKey: key)
+            }
+            go(layer, "transform.scale", mini ? 0.86 : 1, mini ? 0.18 : 0.38)
+            go(layer, "bounds.size.width", mini ? small : full, mini ? 0.18 : 0.32)
+            go(layer, "opacity", opacity(near, mini), 0.2, bounce: false)
+            go(tail, "opacity", mini ? 0 : 1, mini ? 0.12 : 0.2, bounce: false)
         }
     }
 }
 
+/// Holds the hour bubbles over the left edge of the days, which slide by underneath.
+final class AxisBox: FlippedView {
+    weak var grid: CalendarGrid?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with e: NSEvent) { grid?.checkAxis() }
+    override func mouseExited(with e: NSEvent) { grid?.checkAxis() }
+    override func hitTest(_ p: NSPoint) -> NSView? {
+        let q = convert(p, from: superview)
+        if let pill = subviews.compactMap({ $0 as? NowPill }).first(where: { $0.frame.contains(q) }) { return pill }
+        return bounds.contains(q) ? self : nil
+    }
+    override func scrollWheel(with e: NSEvent) { grid?.wheel(e) }
+}
+
+/// The time now, at the left end of the red line. A click opens Present, like the line.
 final class NowPill: FlippedView {
     private var text = NSAttributedString()
-    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
+    var press: (() -> Void)?
+    override init(frame: NSRect) {
+        super.init(frame: frame); wantsLayer = true
+        layer?.masksToBounds = false
+        layer?.shadowColor = NSColor(hex: "#ff3b5c").cgColor; layer?.shadowOpacity = 0.5; layer?.shadowRadius = 5; layer?.shadowOffset = .zero
+    }
     required init?(coder: NSCoder) { fatalError() }
     func set(_ s: String) {
         guard s != text.string else { return }
-        text = NSAttributedString(string: s, attributes: [.font: Theme.font(10.5, .heavy), .foregroundColor: NSColor.white])
-        setFrameSize(NSSize(width: 38, height: 18)); needsDisplay = true
+        text = NSAttributedString(string: s, attributes: [.font: Theme.font(11, .heavy), .foregroundColor: NSColor.white])
+        setFrameSize(NSSize(width: ceil(text.size().width) + 16, height: 21)); needsDisplay = true
     }
     override func draw(_ dirty: NSRect) {
-        NSColor(hex: "#ff3b5c").setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        let red = NSColor(hex: "#ff3b5c")
+        red.withAlphaComponent(0.25).setFill(); NSBezierPath(roundedRect: bounds, xRadius: 10.5, yRadius: 10.5).fill()
+        red.setFill(); NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 8.5, yRadius: 8.5).fill()
         let s = text.size()
         text.draw(at: NSPoint(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2))
     }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func mouseDown(with e: NSEvent) { press?() }
+    override func scrollWheel(with e: NSEvent) { superview?.scrollWheel(with: e) }
 }
 
 /// The current time. It wakes up under the mouse, and clicking it opens Present.
@@ -307,6 +404,7 @@ final class DayHeader: NSView {
     let day: Int
     private let glass = NSGlassEffectView()
     private let content: DayHeaderText
+    private let rim = CALayer()
     private var target = NSRect.zero
     let allDay: [CalendarEvent]
     /// How far down it is, on its way to `goal`.
@@ -322,14 +420,21 @@ final class DayHeader: NSView {
         content = DayHeaderText(day: day, allDay: allDay)
         super.init(frame: .zero)
         glass.cornerRadius = 16
-        glass.tintColor = Theme.window.withAlphaComponent(0.35)
+        glass.style = .clear
+        glass.tintColor = Theme.glass
+        rim.cornerRadius = 16; rim.cornerCurve = .continuous; rim.borderWidth = 1
         glass.contentView = content
         addSubview(glass)
+        wantsLayer = true
+        layer?.addSublayer(rim); rim.zPosition = 1
         toolTip = allDay.map(\.title).joined(separator: "\n")
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func set(today: Bool, picked: Bool, big: Bool) { content.set(today: today, picked: picked, big: big) }
+    func set(today: Bool, picked: Bool, big: Bool) {
+        content.set(today: today, picked: picked, big: big)
+        rim.borderColor = Theme.sky.withAlphaComponent(picked ? 0.6 : 0.22).cgColor
+    }
     func fit(maxWidth: CGFloat) -> NSSize { content.fit(maxWidth: maxWidth) }
     /// Says where to go. True while it isn't there yet.
     func fall(to y: CGFloat) -> Bool {
@@ -349,7 +454,7 @@ final class DayHeader: NSView {
         guard r != target else { return }
         let resized = r.size != target.size
         target = r; frame = r
-        if resized { glass.frame = bounds; content.needsDisplay = true }
+        if resized { glass.frame = bounds; rim.frame = bounds; content.needsDisplay = true }
     }
 }
 

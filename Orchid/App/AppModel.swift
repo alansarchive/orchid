@@ -112,6 +112,8 @@ final class AppModel {
 
     // MARK: Events
 
+    /// Counts refreshes you asked for, to turn the button.
+    var refreshes = 0
     func reload() {
         loaded = nil; refreshed = Date()
         guard access == .allowed else { return }
@@ -460,7 +462,7 @@ final class AppModel {
         case "w": show(.week)
         case "m": show(.month)
         case "s": toggleTasks()
-        case "r": reload()
+        case "r": refreshes += 1; reload()
         case "[": page(-1)
         case "]": page(1)
         case "h": grid?.select(selected - 1)

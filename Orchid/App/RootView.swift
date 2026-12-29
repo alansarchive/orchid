@@ -35,6 +35,10 @@ struct RootView: View {
 }
 
 extension View {
+    /// See-through blue glass with a thin light rim, as on the planner's toolbar.
+    func blueGlass<S: InsettableShape>(_ shape: S) -> some View {
+        glassEffect(.clear.tint(Color(nsColor: Theme.glass)), in: shape).overlay(shape.strokeBorder(Color.sky.opacity(0.22)).allowsHitTesting(false))
+    }
     /// The type and colours everything starts from.
     func orchidStyle() -> some View { font(Theme.text(14)).foregroundStyle(Color.ink).tint(Color.sky) }
 }
@@ -66,7 +70,7 @@ struct Toolbar: View {
             PillButton("Tasks", on: model.tasksShown, help: "Tasks (S)") { model.toggleTasks() }
         }
         .padding(4)
-        .glassEffect(.regular.tint(Color(nsColor: Theme.window).opacity(0.35)), in: .capsule)
+        .blueGlass(.capsule)
     }
 
     private struct Bar: View {
@@ -114,7 +118,7 @@ struct DayLine: View {
                 if let next = pair.next { part("Next", next.title, Clock.short(next.start)) }
             }
             .padding(.horizontal, 18).frame(height: 40)
-            .glassEffect(.regular, in: .capsule)
+            .blueGlass(.capsule)
         }
     }
     private func part(_ label: String, _ title: String, _ time: String) -> some View {
@@ -144,13 +148,15 @@ struct Sidebar: View {
     let model: AppModel
     var body: some View {
         VStack(spacing: 6) {
-            Spacer().frame(height: 44)
+            Spacer().frame(height: 40)
+            Circle().fill(RadialGradient(colors: [.white, Color.sky, Color(hex: "#3f8fd0")], center: UnitPoint(x: 0.35, y: 0.35), startRadius: 0, endRadius: 7))
+                .frame(width: 10, height: 10).shadow(color: Color.sky.opacity(0.7), radius: 6).padding(.bottom, 12)
             SideButton("calendar", "Calendar", on: true) { model.goToday() }
             Spacer()
-            SideButton("arrow.clockwise", "Refresh (R)") { model.reload() }
+            SideButton("arrow.clockwise", "Refresh (R)", turns: model.refreshes) { model.refreshes += 1; model.reload() }
             SideButton("sidebar.left", model.sidebarShown ? "Hide sidebar (⌘S)" : "Keep sidebar (⌘S)") { model.toggleSidebar() }
             SideButton("keyboard", "Shortcuts (?)") { model.helpShown.toggle() }
-            SettingsLink { SideIcon(symbol: "gearshape", on: false) }.buttonStyle(.plain).focusable(false).help("Settings (⌘,)")
+            SettingsLink { SideIcon(symbol: "gearshape", tip: "Settings (⌘,)", on: false) }.buttonStyle(.plain).focusable(false).accessibilityLabel("Settings")
         }
         .padding(.bottom, 12)
         .frame(width: Theme.sidebar)
@@ -159,22 +165,35 @@ struct Sidebar: View {
 }
 
 struct SideButton: View {
-    let symbol: String, name: String, on: Bool, action: () -> Void
-    init(_ symbol: String, _ name: String, on: Bool = false, action: @escaping () -> Void) { self.symbol = symbol; self.name = name; self.on = on; self.action = action }
+    let symbol: String, name: String, on: Bool, turns: Int, action: () -> Void
+    init(_ symbol: String, _ name: String, on: Bool = false, turns: Int = 0, action: @escaping () -> Void) { self.symbol = symbol; self.name = name; self.on = on; self.turns = turns; self.action = action }
     var body: some View {
-        Button(action: action) { SideIcon(symbol: symbol, on: on) }.buttonStyle(.plain).focusable(false).help(name).accessibilityLabel(name)
+        Button(action: action) { SideIcon(symbol: symbol, tip: name, on: on, turns: turns) }.buttonStyle(.plain).focusable(false).accessibilityLabel(name)
     }
 }
 
 struct SideIcon: View {
-    let symbol: String, on: Bool
+    let symbol: String, tip: String, on: Bool
+    var turns = 0
     @State private var over = false
     var body: some View {
         Image(systemName: symbol).font(.system(size: 16, weight: .regular))
+            .rotationEffect(.degrees(Double(turns) * 360)).animation(.linear(duration: 0.8), value: turns)
             .foregroundStyle(on ? Color.sky : over ? .white : Color.mute.opacity(0.8))
             .frame(width: 38, height: 38)
             .background(Color.sky.opacity(on ? 0.16 : over ? 0.1 : 0), in: .rect(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.sky.opacity(on ? 0.22 : 0)))
+            // The page you're on has a lit mark at the window's edge.
+            .overlay(alignment: .leading) { if on { UnevenRoundedRectangle(bottomTrailingRadius: 3, topTrailingRadius: 3).fill(Color.sky).frame(width: 3, height: 16).shadow(color: .sky, radius: 5).offset(x: -(Theme.sidebar - 38) / 2) } }
             .contentShape(.rect(cornerRadius: 11))
+            .overlay(alignment: .leading) {
+                Text(tip).font(Theme.text(13, .medium)).foregroundStyle(.white).fixedSize()
+                    .padding(.horizontal, 9).frame(height: 27)
+                    .background(Color(nsColor: Theme.raised).opacity(0.94), in: .rect(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.sky.opacity(0.25)))
+                    .offset(x: over ? 50 : 46).opacity(over ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .animation(.easeOut(duration: 0.12), value: over)
             .onHover { over = $0 }
     }
 }
@@ -182,17 +201,31 @@ struct SideIcon: View {
 /// With the sidebar away, the left edge brings it back over the calendar while the mouse is there.
 struct SidebarEdge: View {
     @Bindable var model: AppModel
+    @State private var over = false
+    @State private var wait: Task<Void, Never>?
+
+    /// A moment before it comes out, so passing by doesn't bring it, and a little longer before it leaves.
+    private func peek(_ on: Bool) {
+        wait?.cancel()
+        wait = Task {
+            try? await Task.sleep(for: .milliseconds(on ? 70 : 220))
+            guard !Task.isCancelled else { return }
+            withAnimation(.snappy(duration: on ? 0.15 : 0.12)) { model.sidebarPeek = on }
+        }
+    }
     var body: some View {
         ZStack(alignment: .leading) {
-            Capsule().fill(Color.sky.opacity(0.45)).frame(width: 4, height: 44).padding(.leading, 2)
-                .frame(width: 10).frame(maxHeight: .infinity).contentShape(.rect)
-                .onTapGesture { model.toggleSidebar() }
-                .onHover { if $0 { withAnimation(.snappy(duration: 0.15)) { model.sidebarPeek = true } } }
+            Capsule().fill(over ? Color.sky : Color.sky.opacity(0.45)).frame(width: 4, height: 44).scaleEffect(y: over ? 1.3 : 1).animation(.easeOut(duration: 0.15), value: over).padding(.leading, 2)
+                .frame(width: 10).frame(maxHeight: .infinity, alignment: .center).contentShape(.rect)
+                .onTapGesture { wait?.cancel(); model.toggleSidebar() }
+                .onHover { over = $0; peek($0) }
             if model.sidebarPeek {
                 Sidebar(model: model)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 18))
-                    .padding(4)
-                    .onHover { if !$0 { withAnimation(.snappy(duration: 0.12)) { model.sidebarPeek = false } } }
+                    .background(Color(hex: "#123a60"), in: UnevenRoundedRectangle(bottomTrailingRadius: 14, topTrailingRadius: 14))
+                    .overlay(UnevenRoundedRectangle(bottomTrailingRadius: 14, topTrailingRadius: 14).strokeBorder(Color.sky.opacity(0.2)))
+                    .shadow(color: .black.opacity(0.45), radius: 20, x: 8)
+                    .padding(.vertical, Theme.gap)
+                    .onHover { peek($0) }
                     .transition(.move(edge: .leading))
             }
         }
@@ -228,6 +261,8 @@ struct WindowGlass: View {
         ZStack {
             Behind()
             LinearGradient(colors: [Color(hex: "#143c60").opacity(0.82), Color(hex: "#103252").opacity(0.86)], startPoint: .top, endPoint: .bottom)
+            EllipticalGradient(colors: [Color(hex: "#408cc4").opacity(0.38), Color(hex: "#408cc4").opacity(0)], center: .topTrailing, startRadiusFraction: 0, endRadiusFraction: 0.56)
+            EllipticalGradient(colors: [Color(hex: "#3470b0").opacity(0.34), Color(hex: "#3470b0").opacity(0)], center: .bottomLeading, startRadiusFraction: 0, endRadiusFraction: 0.5)
         }
     }
     private struct Behind: NSViewRepresentable {

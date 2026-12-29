@@ -19,6 +19,7 @@ struct RightPanel: View {
 }
 
 /// The edge between the calendar and the panel. Drag to resize, double-click for the normal width, pull well past the narrowest to close.
+/// With the panel closed it sits at the window's edge, and a click or a pull brings the panel back.
 final class PanelEdge: NSView {
     private let model: AppModel
     private let mark = CAGradientLayer()
@@ -41,7 +42,7 @@ final class PanelEdge: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: model.panelShown ? .resizeLeftRight : .pointingHand) }
     override func layout() {
         super.layout()
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -53,8 +54,8 @@ final class PanelEdge: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
-    override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-    override func mouseEntered(with e: NSEvent) { over = true; glow(true); NSCursor.resizeLeftRight.set() }
+    override func cursorUpdate(with event: NSEvent) { (model.panelShown ? NSCursor.resizeLeftRight : .pointingHand).set() }
+    override func mouseEntered(with e: NSEvent) { over = true; glow(true); (model.panelShown ? NSCursor.resizeLeftRight : .pointingHand).set() }
     override func mouseExited(with e: NSEvent) { over = false; if from == nil { glow(false); NSCursor.arrow.set() } }
     private var over = false
     private func glow(_ on: Bool) {
@@ -64,17 +65,21 @@ final class PanelEdge: NSView {
     }
 
     override func mouseDown(with e: NSEvent) {
+        guard model.panelShown else { from = (e.locationInWindow.x, 0); return }
         if e.clickCount == 2 { from = nil; model.resetPanel(); return }
         from = (e.locationInWindow.x, model.panelWidth)
     }
     override func mouseDragged(with e: NSEvent) {
         guard let from else { return }
+        // Closed: a pull opens it at its usual width.
+        if from.width == 0 { if from.x - e.locationInWindow.x > 6 { self.from = nil; model.toggleTasks() }; return }
         let raw = from.width + from.x - e.locationInWindow.x
         if !live { guard abs(raw - from.width) >= 3 else { return }; live = true; model.grid?.willResize() }
         if raw < 180 { self.from = nil; live = false; over = false; glow(false); model.shutPanel(back: from.width); return }
         model.resizePanel(raw)
     }
     override func mouseUp(with e: NSEvent) {
+        if from?.width == 0 { model.toggleTasks() }
         from = nil
         if !over { glow(false) }
         if live { live = false; model.grid?.didResize() }

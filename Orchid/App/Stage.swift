@@ -32,15 +32,15 @@ final class StageView: FlippedView {
         self.model = model
         grid = CalendarGrid(model: model)
         model.grid = grid
-        side = Part(Sidebar(model: model)); month = Part(MonthPart(model: model)); bar = Part(Toolbar(model: model))
-        line = Part(LinePart(model: model)); note = Part(NotePart(model: model)); panel = Part(RightPanel(model: model))
+        side = Part(Sidebar(model: model)); month = Part(MonthPart(model: model)); bar = Part.fitted(Toolbar(model: model))
+        line = Part.fitted(LinePart(model: model)); note = Part.fitted(NotePart(model: model)); panel = Part(RightPanel(model: model))
         grip = PanelEdge(model: model)
         super.init(frame: .zero)
         wantsLayer = true
         panelBox.wantsLayer = true
         panelBox.layer?.cornerCurve = .continuous
         panelBox.addSubview(panel)
-        for v in [side, back, grid, month, rim, bar, line, note, panelBox, grip] as [NSView] { addSubview(v) }
+        for v in [back, grid, month, rim, bar, line, note, panelBox, grip, side] as [NSView] { addSubview(v) }
         for p in [bar, line, note] { p.resized = { [weak self] in self?.needsLayout = true } }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -73,6 +73,25 @@ final class StageView: FlippedView {
             }
         }
         grid.update(revision: revision, selected: selected, toolbarWidth: bar.fit.width)
+        let isNew = model.draft?.isNew == true
+        if isNew, !typing { startTyping(5) }
+        typing = isNew
+    }
+
+    /// A new event's title takes the keyboard as soon as its field is there.
+    private var typing = false
+    private func startTyping(_ tries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+            guard let self, model.draft?.isNew == true else { return }
+            func field(_ v: NSView) -> NSView? {
+                if let f = v as? NSTextField, f.isEditable { return f }
+                if let t = v as? NSTextView, t.isEditable { return t }
+                for s in v.subviews { if let f = field(s) { return f } }
+                return nil
+            }
+            if window?.firstResponder is NSText { return }
+            if let f = field(panel) { window?.makeFirstResponder(f) } else if tries > 0 { startTyping(tries - 1) }
+        }
     }
 
     @objc private func step(_ link: CADisplayLink) {
@@ -126,7 +145,7 @@ final class StageView: FlippedView {
         put(note, NSRect(x: (c.midX - note.fit.width / 2).rounded(), y: (c.midY - note.fit.height / 2).rounded(), width: note.fit.width, height: note.fit.height))
 
         let pw = max(now.panel, panelWidth), over = narrow && now.panel > 0
-        show(panelBox, now.panel > 0); show(grip, now.panel > 0)
+        show(panelBox, now.panel > 0)
         put(panelBox, NSRect(x: w - now.panel, y: over ? 4 : 0, width: over ? pw - 4 : pw, height: over ? h - 8 : h))
         put(panel, panelBox.bounds)
         if let l = panelBox.layer {
@@ -134,7 +153,7 @@ final class StageView: FlippedView {
             l.cornerRadius = over ? Theme.radius : 0
             l.shadowOpacity = over ? 0.45 : 0; l.shadowRadius = 24; l.shadowColor = .black
         }
-        put(grip, NSRect(x: w - now.panel - 8, y: 0, width: 16, height: h))
+        put(grip, now.panel > 0 ? NSRect(x: w - now.panel - 8, y: 0, width: 16, height: h) : NSRect(x: w - 10, y: 0, width: 10, height: h))
     }
 }
 
@@ -145,15 +164,22 @@ final class Part: NSHostingView<AnyView> {
     var fit: NSSize {
         if let measured { return measured }
         let s = intrinsicContentSize
-        let size = NSSize(width: max(0, s.width), height: max(0, s.height))
-        measured = size
-        return size
+        return NSSize(width: max(0, s.width), height: max(0, s.height))
+    }
+    /// For a part that is as big as what's in it.
+    static func fitted<V: View>(_ v: V) -> Part {
+        weak var part: Part?
+        let p = Part(v.fixedSize().onGeometryChange(for: CGSize.self) { $0.size } action: { s in
+            guard let part, part.measured != s else { return }
+            part.measured = s; part.resized?()
+        })
+        part = p
+        return p
     }
     convenience init<V: View>(_ v: V) {
         self.init(rootView: AnyView(v.orchidStyle().environment(\.colorScheme, .dark)))
         safeAreaRegions = []
     }
-    override func invalidateIntrinsicContentSize() { super.invalidateIntrinsicContentSize(); measured = nil; resized?() }
 }
 
 private struct MonthPart: View { let model: AppModel; var body: some View { if model.view == .month { MonthView(model: model).clipShape(.rect(cornerRadius: Theme.radius, style: .continuous)) } } }

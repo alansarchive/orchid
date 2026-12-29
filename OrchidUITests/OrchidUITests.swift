@@ -89,6 +89,16 @@ final class OrchidUITests: XCTestCase {
         for y in stride(from: 0.30, to: 0.50, by: 0.01) { at(0.20, y).hover(); if y > 0.33 && y < 0.38 { shot("18-line-\(Int(y * 100))") } }
     }
 
+    func test6Playful() {
+        at(0.45, 0.50).scroll(byDeltaX: -40, deltaY: 0); shot("19-swiping"); sleep(2); shot("20-settled")
+        app.typeKey("t", modifierFlags: []); sleep(1)
+        at(0.284, 0.505).hover(); usleep(400_000); shot("21-owl")
+        app.typeKey("s", modifierFlags: []); sleep(1)
+        at(0.996, 0.5).hover(); usleep(500_000); shot("22-right-edge")
+        at(0.996, 0.5).click(); sleep(1); shot("23-week-panel")
+        at(0.037, 0.71).hover(); usleep(400_000); shot("24-tip")
+    }
+
     /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.
     func test4Google() {
         launch(["-fakeGoogle", "YES", "-defaultCalendar", "google|me@example.com|me@example.com"])
