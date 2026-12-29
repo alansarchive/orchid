@@ -70,7 +70,7 @@ final class SleepMark: NSView {
         // Like CSS: a positive turn is clockwise.
         NSValue(caTransform3D: CATransform3DScale(CATransform3DTranslate(CATransform3DMakeRotation(-turn * .pi / 180, 0, 0, 1), 0, up, 0), sx, sy, 1))
     }
-    private func loop(_ l: CALayer, _ key: String, _ values: [Any], _ times: [NSNumber]? = nil, _ length: CFTimeInterval, back: Bool = false, _ curve: CAMediaTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)) {
+    private func loop(_ l: CALayer, _ key: String, _ values: [Any], times: [NSNumber]? = nil, every length: CFTimeInterval, back: Bool = false, _ curve: CAMediaTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)) {
         let a = CAKeyframeAnimation(keyPath: key)
         a.values = values; a.keyTimes = times; a.duration = length; a.autoreverses = back; a.repeatCount = .infinity
         a.timingFunctions = Array(repeating: curve, count: values.count - 1)
@@ -90,19 +90,19 @@ final class SleepMark: NSView {
         zz.string = zs(awake ? 14 : 11)
         guard !still else { return }
         if awake {
-            loop(glow, "lineWidth", [3, 5], 0.6, back: true)
+            loop(glow, "lineWidth", [3, 5], every: 0.6, back: true)
             if wake {
-                loop(bird, "transform", [pose(), pose(1.12, 0.88), pose(up: 14, 0.95, 1.06)], [0, 0.2, 1], 0.55, back: true, CAMediaTimingFunction(controlPoints: 0.3, 1.6, 0.5, 1))
+                loop(bird, "transform", [pose(), pose(1.12, 0.88), pose(up: 14, 0.95, 1.06)], times: [0, 0.2, 1], every: 0.55, back: true, CAMediaTimingFunction(controlPoints: 0.3, 1.6, 0.5, 1))
             } else {
-                loop(bird, "transform", [pose(turn: -6), pose(turn: 14, up: -4, 1.05, 0.9)], 1.6, back: true)
-                loop(yawn, "transform.scale", [0.4, 1.4], 1.6, back: true)
-                loop(zz, "opacity", [0.2, 1], 1.1)
-                loop(zz, "transform", [pose(), NSValue(caTransform3D: CATransform3DMakeTranslation(-4, 10, 0))], 1.1)
+                loop(bird, "transform", [pose(turn: -6), pose(turn: 14, up: -4, 1.05, 0.9)], every: 1.6, back: true)
+                loop(yawn, "transform.scale", [0.4, 1.4], every: 1.6, back: true)
+                loop(zz, "opacity", [0.2, 1], every: 1.1)
+                loop(zz, "transform", [pose(), NSValue(caTransform3D: CATransform3DMakeTranslation(-4, 10, 0))], every: 1.1)
             }
         } else {
-            loop(zz, "opacity", [0.35, 1, 0.35], 2.4)
-            loop(zz, "transform", [pose(), pose(up: 4), pose()], 2.4)
-            if !wake { loop(bird, "transform", [pose(), pose(turn: -4, 1.03, 0.96), pose()], 3.2) }
+            loop(zz, "opacity", [0.35, 1, 0.35], every: 2.4)
+            loop(zz, "transform", [pose(), pose(up: 4), pose()], every: 2.4)
+            if !wake { loop(bird, "transform", [pose(), pose(turn: -4, 1.03, 0.96), pose()], every: 3.2) }
         }
     }
 }
