@@ -23,7 +23,7 @@ struct TaskPanel: View {
             HStack(spacing: 0) {
                 ForEach(TaskFilter.allCases, id: \.self) { f in PillButton(f.rawValue, on: model.filter == f) { model.filter = f }.frame(maxWidth: .infinity) }
             }
-            .padding(4).glassEffect(.regular, in: .capsule).padding(.horizontal, 10).padding(.top, 8)
+            .padding(4).blueGlass(.capsule).padding(.horizontal, 10).padding(.top, 8)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 5) {
@@ -62,6 +62,7 @@ struct AreaSection: View {
     let tasks: [OrchidTask]
     @Binding var folded: Bool
     @State private var adding = false
+    @State private var over = false
     @State private var title = ""
     @FocusState private var typing: Bool
 
@@ -84,7 +85,8 @@ struct AreaSection: View {
                     .buttonStyle(.plain).focusable(false).help("Add a task to \(area.name)")
             }
             .font(Theme.text(13, .semibold))
-            .background(color.opacity(0.13), in: .rect(cornerRadius: 9))
+            .background(color.opacity(over ? 0.21 : 0.13), in: .rect(cornerRadius: 9))
+            .onHover { over = $0 }
             if open {
                 ForEach(tasks) { TaskRow(model: model, task: $0) }
                 if adding {
@@ -102,20 +104,30 @@ struct TaskRow: View {
     let model: AppModel
     let task: OrchidTask
     @State private var over = false
+    @State private var overTick = false
+    @State private var overTitle = false
+    @State private var overChip: String?
+
+    /// Goes down a little when pressed.
+    private struct Dip: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label.scaleEffect(configuration.isPressed ? 0.85 : 1).animation(.spring(duration: 0.2, bounce: 0.4), value: configuration.isPressed) }
+    }
 
     var body: some View {
         let color = Color(hex: model.area(task.area).color)
         HStack(alignment: .top, spacing: 0) {
             Button { withAnimation(.snappy(duration: 0.2)) { model.toggle(task.id) } } label: {
                 ZStack {
+                    Circle().fill(color.opacity(overTick ? 0.35 : 0))
                     Circle().strokeBorder(color.opacity(0.8), lineWidth: 1.7)
                     if task.isDone { Circle().fill(color); Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Color.darkInk) }
                 }
-                .frame(width: 17, height: 17).frame(width: 32, height: 30).contentShape(.rect)
+                .frame(width: 17, height: 17).scaleEffect(overTick ? 1.12 : 1).animation(.spring(duration: 0.2, bounce: 0.45), value: overTick)
+                .frame(width: 32, height: 30).contentShape(.rect)
             }
-            .buttonStyle(.plain).focusable(false).accessibilityLabel(task.isDone ? "Mark not done" : "Mark done")
+            .buttonStyle(Dip()).onHover { overTick = $0 }.focusable(false).accessibilityLabel(task.isDone ? "Mark not done" : "Mark done")
             VStack(alignment: .leading, spacing: 3) {
-                Text(task.title).strikethrough(task.isDone).foregroundStyle(task.isDone ? Color.mute : .white).padding(.top, 5).frame(maxWidth: .infinity, alignment: .leading)
+                Text(task.title).strikethrough(task.isDone).underline(overTitle && !task.isDone, color: Color.sky.opacity(0.5)).foregroundStyle(task.isDone ? Color.mute : .white).padding(.top, 5).onHover { overTitle = $0 }.frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 3) {
                     chip(task.minutes == 0 ? "Time" : Clock.length(task.minutes), set: task.minutes > 0) {
                         ForEach([15, 30, 45, 60, 90, 120, 180], id: \.self) { m in Button(Clock.length(m)) { model.change(task.id) { $0.minutes = m } } }
@@ -151,9 +163,10 @@ struct TaskRow: View {
     private func chip<C: View>(_ text: String, set: Bool, late: Bool = false, @ViewBuilder menu: () -> C) -> some View {
         Menu { menu() } label: { Text(text).font(Theme.text(12.5, .medium)).monospacedDigit() }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().focusable(false)
-            .foregroundStyle(late ? Color(hex: "#ff9db8") : set ? .white : Color.mute.opacity(0.8))
+            .foregroundStyle(late ? Color(hex: "#ff9db8") : set ? .white : overChip == text ? .white : Color.mute.opacity(0.8))
             .padding(.horizontal, 7).frame(height: 23)
-            .background(Color.sky.opacity(set ? 0.12 : 0), in: .rect(cornerRadius: 7))
+            .background(Color.sky.opacity(overChip == text ? 0.24 : set ? 0.12 : 0), in: .rect(cornerRadius: 7))
+            .onHover { overChip = $0 ? text : overChip == text ? nil : overChip }
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.sky.opacity(set ? 0 : 0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
     }
 }

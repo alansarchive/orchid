@@ -26,8 +26,13 @@ final class Bench: NSObject {
                 all += gaps
                 try? await Task.sleep(for: .milliseconds(250))
             }
-            let s = all.sorted(), usual = s[s.count / 2]
-            print(String(format: "BENCH %@: usual %.1f ms, 95%% %.1f ms, worst %.1f ms, late frames %d of %d", name, usual, s[Int(Double(s.count) * 0.95)], s.last!, s.filter { $0 > usual * 1.6 }.count, s.count))
+            // Counted against the screen's own pace, so a motion that's slow all the way through shows up.
+            let s = all.sorted(), pace = 1000 / Double(NSScreen.main?.maximumFramesPerSecond ?? 60)
+            print(String(format: "BENCH %@: usual %.1f ms, 95%% %.1f ms, worst %.1f ms, missed %d of %d", name, s[s.count / 2], s[Int(Double(s.count) * 0.95)], s.last!, s.reduce(0) { $0 + max(0, Int(($1 / pace).rounded()) - 1) }, Int(all.reduce(0, +) / pace)))
+        }
+        if ProcessInfo.processInfo.arguments.contains("-panels") {
+            for _ in 0..<5 { await measure("tasks panel", 0.32) { _ in model.toggleTasks() } }
+            fflush(stdout); exit(0)
         }
         await measure("tasks panel", 0.32) { _ in model.toggleTasks() }
         await measure("sidebar", 0.32) { _ in model.toggleSidebar() }
