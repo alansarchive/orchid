@@ -7,7 +7,7 @@ struct RootView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             WindowGlass().ignoresSafeArea()
-            Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, panel: model.panelShown, width: model.panelWidth, view: model.view, month: model.month)
+            Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, panel: model.panelShown, width: model.panelWidth, view: model.view, month: model.month, day: model.dayOpen)
             if !model.sidebarShown { SidebarEdge(model: model) }
             if model.helpShown { HelpCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
             if model.presenting { PresentView(model: model).transition(.identity).zIndex(10) }
@@ -107,25 +107,42 @@ struct PillButton: View {
     }
 }
 
-/// Now and next, while a day is open.
+/// Now, next and the time left, over today when it's open.
 struct DayLine: View {
     let model: AppModel
     var body: some View {
         if model.selected == model.today {
-            let pair = model.nowAndNext()
-            HStack(spacing: 16) {
-                if let now = pair.now { part("Now", now.title, "until " + Clock.short(now.end)) } else { part("Now", "Nothing planned", "") }
-                if let next = pair.next { part("Next", next.title, Clock.short(next.start)) }
+            let pair = model.nowAndNext(), room = model.room(model.today)
+            HStack(spacing: 0) {
+                if let now = pair.now { LinePart(label: "Now", title: now.title, time: "until " + Clock.short(now.end)) { show(now) } }
+                else { LinePart(label: "Now", title: "Open", time: pair.next.map { "until " + Clock.short($0.start) } ?? "", action: nil) }
+                if let next = pair.next { rule; LinePart(label: "Next", title: next.title, time: Clock.short(next.start)) { show(next) } }
+                rule
+                Text(room.over > 0 ? Clock.length(room.over) + " won’t fit" : room.free > 0 ? Clock.length(room.free) + " free left" : "No free time left")
+                    .foregroundStyle(room.over > 0 ? Color(hex: "#ff9db8") : Color.mute).monospacedDigit().fixedSize().padding(.horizontal, 11)
             }
-            .padding(.horizontal, 18).frame(height: 40)
+            .padding(.horizontal, 6).frame(height: 40)
             .blueGlass(.capsule)
         }
     }
-    private func part(_ label: String, _ title: String, _ time: String) -> some View {
-        HStack(spacing: 7) {
-            Text(label).font(Theme.text(14, .semibold)).foregroundStyle(Color.sky)
-            Text(title).font(Theme.text(14, .semibold)).lineLimit(1)
-            Text(time).foregroundStyle(Color.mute).monospacedDigit().fixedSize()
+    private var rule: some View { Rectangle().fill(Color.sky.opacity(0.2)).frame(width: 1, height: 18).padding(.horizontal, 2) }
+    private func show(_ b: Block) { model.dayGrid?.scroll(to: b.start); model.open(b) }
+
+    private struct LinePart: View {
+        let label: String, title: String, time: String
+        let action: (() -> Void)?
+        @State private var over = false
+        var body: some View {
+            Button { action?() } label: {
+                HStack(spacing: 7) {
+                    Text(label).font(Theme.text(14, .semibold)).foregroundStyle(Color.sky)
+                    Text(title).font(Theme.text(14, .semibold)).foregroundStyle(.white).lineLimit(1).frame(maxWidth: 220).fixedSize()
+                    if !time.isEmpty { Text(time).foregroundStyle(Color.mute).monospacedDigit().fixedSize() }
+                }
+                .padding(.horizontal, 11).frame(height: 30)
+                .background(Color.sky.opacity(over && action != nil ? 0.12 : 0), in: .capsule).contentShape(.capsule)
+            }
+            .buttonStyle(.plain).focusable(false).disabled(action == nil).onHover { over = $0 }
         }
     }
 }

@@ -44,12 +44,17 @@ final class Bench: NSObject {
         model.show(.week)
         try? await Task.sleep(for: .milliseconds(300))
         await measure("open and close a day", 0.34) { i in if i % 2 == 0 { model.openDay(model.today) } else { model.closeDay() } }
+        model.openDay(model.today)
+        try? await Task.sleep(for: .milliseconds(500))
+        await measure("tasks panel in an open day", 0.32) { _ in model.toggleTasks() }
+        model.closeDay()
+        try? await Task.sleep(for: .milliseconds(400))
         await measure("next and last week", 0.32) { i in model.page(i % 2 == 0 ? 1 : -1) }
-        model.grid?.willResize()
+        model.weekGrid?.willResize(); model.dayGrid?.willResize()
         await measure("resize", 0.4) { i in
             Task { for n in 0..<24 { model.resizePanel(i % 2 == 0 ? 300 + CGFloat(n) * 6 : 438 - CGFloat(n) * 6); try? await Task.sleep(for: .milliseconds(8)) } }
         }
-        model.grid?.didResize()
+        model.weekGrid?.didResize(); model.dayGrid?.didResize()
         fflush(stdout)
         exit(0)
     }

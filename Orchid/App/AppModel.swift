@@ -48,7 +48,10 @@ final class AppModel {
     @ObservationIgnored private lazy var source = AllCalendars(mac: DemoCalendarSource.isOn ? DemoCalendarSource() : MacCalendarSource(), google: google)
     let accounts = GoogleAccounts()
     let people = People()
-    @ObservationIgnored weak var grid: CalendarGrid?
+    @ObservationIgnored weak var weekGrid: CalendarGrid?
+    @ObservationIgnored weak var dayGrid: CalendarGrid?
+    /// The calendar that's in front.
+    var grid: CalendarGrid? { dayOpen ? dayGrid : weekGrid }
     @ObservationIgnored private var loaded: ClosedRange<Int>?
     @ObservationIgnored private var refreshed = Date.distantPast
     @ObservationIgnored private var loading: Task<Void, Never>?
@@ -105,7 +108,7 @@ final class AppModel {
 
     private func tick() {
         let m = Day.nowMinute, t = Day.today
-        if m != minute { minute = m; grid?.moveNow() }
+        if m != minute { minute = m; weekGrid?.moveNow(); dayGrid?.moveNow() }
         refresh(after: 180)
         if t != today { today = t; revision += 1 }
     }
@@ -183,6 +186,21 @@ final class AppModel {
     func calendarColor(_ id: String) -> String { calendars.first { $0.id == id }?.color ?? "#7aa7ff" }
 
     /// What's on now and what's next: tasks first, then the calendar, then the routine.
+    /// What's left of a day: open time until 22:00 around everything with a place, less the tasks still waiting for one.
+    func room(_ day: Int) -> (free: Int, over: Int, planned: Int) {
+        let from = day == today ? max(minute, wake(day)) : wake(day), to = min(1320, bed(day))
+        let open = data.tasks.filter { $0.day == day && !$0.isDone && $0.minutes > 0 }
+        let set = open.filter { $0.start != nil && $0.start! + $0.minutes > from }, loose = open.filter { t in !set.contains { $0.id == t.id } }.reduce(0) { $0 + $1.minutes }
+        var busy = timed(day).filter { !$0.cancelled }.map { ($0.start, $0.end) } + set.map { ($0.start!, $0.start! + $0.minutes) }
+        for b in routine(day) { busy.append((b.start, b.end)) }
+        var at = from, free = 0
+        for (a, b) in busy.sorted(by: { $0.0 < $1.0 }) where b > at && a < to { if a > at { free += a - at }; at = max(at, b) }
+        if to > at { free += to - at }
+        return (max(0, free - loose), max(0, loose - free), open.reduce(0) { $0 + $1.minutes })
+    }
+    private func wake(_ day: Int) -> Int { data.sleep.count == 7 ? data.sleep[Day.weekday(day)].wake : 510 }
+    private func bed(_ day: Int) -> Int { data.sleep.count == 7 ? data.sleep[Day.weekday(day)].bed : 1470 }
+
     func nowAndNext() -> (now: Block?, next: Block?) {
         let real = real(today).filter { if case .event(let e) = $0.kind { return !e.cancelled } else { return $0.task?.isDone != true } }
         let routine = routine(today).filter { if case .routine(let r) = $0.kind { return !r.open } else { return true } }
@@ -389,9 +407,8 @@ final class AppModel {
     func openDay(_ day: Int? = nil) {
         if let day { selected = day }
         finishEditing(); view = .week; dayOpen = true
-        grid?.openDay()
     }
-    func closeDay() { finishEditing(); dayOpen = false; grid?.closeDay() }
+    func closeDay() { finishEditing(); dayOpen = false }
     func goToday() {
         selected = today; month = today
         if view == .week { if dayOpen { closeDay() }; grid?.goNow(animated: true) } else { show(.week); grid?.goNow(animated: false) }
@@ -405,7 +422,7 @@ final class AppModel {
         } else { grid?.page(by) }
     }
     func show(_ v: MainView) {
-        if dayOpen { dayOpen = false; grid?.closeDay() }
+        dayOpen = false
         finishEditing()
         if v == .month { month = selected }
         view = v
@@ -420,7 +437,7 @@ final class AppModel {
     func resizePanel(_ raw: CGFloat) { panelWidth = abs(raw - 344) < 9 ? 344 : min(480, max(240, raw)) }
     func resetPanel() { slide { panelWidth = 344 } }
     func shutPanel(back width: CGFloat) {
-        grid?.didResize()
+        weekGrid?.didResize(); dayGrid?.didResize()
         // An event being typed is kept, the same as when you click away.
         if draft != nil || detail != nil { finishEditing() }
         slide { tasksShown = false }
