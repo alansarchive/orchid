@@ -2,7 +2,7 @@ name: Build
 on:
   workflow_dispatch:
   push:
-    paths: ["Orchid/**", "Config/**", "Orchid.xcodeproj/**", ".github/workflows/build.yml"]
+    paths: ["Orchid/**", "OrchidUITests/**", "Config/**", "Orchid.xcodeproj/**", ".github/workflows/build.yml"]
 concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
@@ -11,8 +11,19 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Build Orchid Beta
+      - name: Build and test Orchid Beta
         run: |
           set -o pipefail
-          xcodebuild -version
-          xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -configuration Beta -derivedDataPath build ARCHS=arm64 build 2>&1 | grep -E "error:|warning: .*\.swift|\.swift.*warning:|BUILD|xcodebuild:" 
+          mkdir -p /tmp/shots
+          xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 test > /tmp/log.txt 2>&1 && R=0 || R=$?
+          grep -E "error:|\.swift.*warning:|BUILD|TEST|Test Case|xcodebuild:" /tmp/log.txt | sort -u | head -80
+          exit $R
+      - name: Pictures
+        if: always()
+        run: |
+          D=$(find ~/Library/Containers /tmp /private/var/folders -type d -name orchid-shots 2>/dev/null | head -1); echo "in $D"
+          for f in "$D"/*.png; do
+            [ -f "$f" ] || continue
+            sips -Z 1500 -s format jpeg -s formatOptions 60 "$f" --out /tmp/s.jpg >/dev/null
+            echo "@@BEGIN $(basename "$f")"; base64 -b 2000 -i /tmp/s.jpg; echo "@@END"
+          done

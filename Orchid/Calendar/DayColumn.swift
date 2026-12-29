@@ -44,6 +44,17 @@ final class DayColumn: FlippedView {
     }
     enum Edge { case top, bottom }
 
+    // Each block is its own element for VoiceOver, and for the UI tests.
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityChildren() -> [Any]? {
+        blocks.map { b in
+            let r = rect(b)
+            let e = NSAccessibilityElement.element(withRole: .button, frame: .zero, label: "\(b.title), \(Clock.range(b.start, b.end))", parent: self) as! NSAccessibilityElement
+            e.setAccessibilityFrame(window?.convertToScreen(convert(r, to: nil)) ?? .zero)
+            return e
+        }
+    }
+
     override func draw(_ dirty: NSRect) {
         let w = bounds.width
         if today { Theme.sky.withAlphaComponent(0.06).setFill(); bounds.fill() }

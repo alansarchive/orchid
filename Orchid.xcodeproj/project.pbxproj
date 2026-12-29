@@ -7,8 +7,29 @@
 	objects = {
 		0A0000000000000000000001 /* Orchid.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Orchid.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A0000000000000000000002 /* Orchid */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Orchid; sourceTree = "<group>"; };
-		0A0000000000000000000003 = {isa = PBXGroup; children = (0A0000000000000000000002 /* Orchid */, 0A0000000000000000000004 /* Products */); sourceTree = "<group>"; };
-		0A0000000000000000000004 /* Products */ = {isa = PBXGroup; children = (0A0000000000000000000001 /* Orchid.app */); name = Products; sourceTree = "<group>"; };
+		0B0000000000000000000001 /* OrchidUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OrchidUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		0B0000000000000000000002 /* OrchidUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = OrchidUITests; sourceTree = "<group>"; };
+		0B0000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		0B0000000000000000000006 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		0B0000000000000000000008 /* OrchidUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0B0000000000000000000010 /* Test configurations */;
+			buildPhases = (0B0000000000000000000005 /* Sources */, 0B0000000000000000000006 /* Frameworks */);
+			buildRules = ();
+			dependencies = (0B0000000000000000000009 /* PBXTargetDependency */);
+			fileSystemSynchronizedGroups = (0B0000000000000000000002 /* OrchidUITests */);
+			name = OrchidUITests;
+			productName = OrchidUITests;
+			productReference = 0B0000000000000000000001 /* OrchidUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		0B0000000000000000000009 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = 0A0000000000000000000008 /* Orchid */; targetProxy = 0B0000000000000000000011 /* PBXContainerItemProxy */; };
+		0B0000000000000000000011 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = 0A0000000000000000000009 /* Project object */; proxyType = 1; remoteGlobalIDString = 0A0000000000000000000008; remoteInfo = Orchid; };
+		0B0000000000000000000010 /* Test configurations */ = {isa = XCConfigurationList; buildConfigurations = (0B0000000000000000000012 /* Beta */, 0B0000000000000000000013 /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Beta; };
+		0B0000000000000000000012 /* Beta */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_ENTITLEMENTS = ""; ENABLE_HARDENED_RUNTIME = NO; INFOPLIST_FILE = ""; PRODUCT_BUNDLE_IDENTIFIER = com.alansarchive.orchid.uitests; PRODUCT_NAME = OrchidUITests; PRODUCT_MODULE_NAME = OrchidUITests; TEST_TARGET_NAME = Orchid; }; name = Beta; };
+		0B0000000000000000000013 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_ENTITLEMENTS = ""; ENABLE_HARDENED_RUNTIME = NO; INFOPLIST_FILE = ""; PRODUCT_BUNDLE_IDENTIFIER = com.alansarchive.orchid.uitests; PRODUCT_NAME = OrchidUITests; PRODUCT_MODULE_NAME = OrchidUITests; TEST_TARGET_NAME = Orchid; }; name = Release; };
+		0A0000000000000000000003 = {isa = PBXGroup; children = (0A0000000000000000000002 /* Orchid */, 0B0000000000000000000002 /* OrchidUITests */, 0A0000000000000000000004 /* Products */); sourceTree = "<group>"; };
+		0A0000000000000000000004 /* Products */ = {isa = PBXGroup; children = (0A0000000000000000000001 /* Orchid.app */, 0B0000000000000000000001 /* OrchidUITests.xctest */); name = Products; sourceTree = "<group>"; };
 		0A0000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		0A0000000000000000000006 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		0A0000000000000000000007 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -36,7 +57,7 @@
 			productRefGroup = 0A0000000000000000000004 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (0A0000000000000000000008 /* Orchid */);
+			targets = (0A0000000000000000000008 /* Orchid */, 0B0000000000000000000008 /* OrchidUITests */);
 		};
 		0A0000000000000000000010 /* Target configurations */ = {isa = XCConfigurationList; buildConfigurations = (0A0000000000000000000012 /* Beta */, 0A0000000000000000000013 /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Beta; };
 		0A0000000000000000000011 /* Project configurations */ = {isa = XCConfigurationList; buildConfigurations = (0A0000000000000000000014 /* Beta */, 0A0000000000000000000015 /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Beta; };

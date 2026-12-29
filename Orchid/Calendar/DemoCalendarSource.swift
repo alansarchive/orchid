@@ -1,0 +1,62 @@
+import Foundation
+
+/// Made-up calendars for testing, used when Orchid starts with `--demo`. Nothing real is read or changed.
+final class DemoCalendarSource: CalendarSource {
+    static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("--demo") }
+    var onChange: (() -> Void)?
+    private var drafts: [EventDraft] = []
+    private let list = [
+        CalendarInfo(id: "a", title: "Personal", account: "one@example.com", color: "#7aa7ff", editable: true),
+        CalendarInfo(id: "b", title: "Team", account: "two@example.com", color: "#ff5c8a", editable: true),
+        CalendarInfo(id: "c", title: "Holidays", account: "one@example.com", color: "#9aa7a8", editable: false),
+    ]
+
+    init() {
+        let w = Day.monday(Day.today)
+        func add(_ cal: String, _ day: Int, _ a: Int, _ b: Int, _ title: String, _ r: Repeat = .never) {
+            drafts.append(EventDraft(eventID: UUID().uuidString, title: title, calendarID: cal, start: Day.moment(w + day, a), end: Day.moment(w + day, b), repeats: r))
+        }
+        for d in 0..<5 { add("b", d, 570, 600, "Stand-up", .weekdays) }
+        add("a", 0, 840, 900, "Dentist"); add("b", 1, 780, 870, "Design review"); add("b", 1, 810, 900, "Budget call")
+        add("a", 2, 1140, 1260, "Dinner with a friend"); add("b", 3, 600, 840, "Team working session"); add("a", 4, 900, 960, "Haircut")
+        add("a", 5, 1320, 1530, "Concert"); add("a", 6, 660, 675, "Quick call")
+        var trip = EventDraft(eventID: "trip", title: "Holiday", calendarID: "c", start: Day.date(w + 4), end: Day.date(w + 5)); trip.allDay = true
+        drafts.append(trip)
+    }
+
+    func connect() async -> CalendarAccess { .allowed }
+    func calendars() async -> [CalendarInfo] { list }
+    func defaultCalendar() async -> String? { "a" }
+    func events(days: ClosedRange<Int>) async -> [CalendarEvent] {
+        drafts.compactMap { d in
+            guard let c = list.first(where: { $0.id == d.calendarID }), let id = d.eventID else { return nil }
+            var d = d; d.originalStart = d.start
+            let at = Day.split(d.start), day = d.allDay ? Day.index(calendarDay: d.start) : at.day
+            guard days.contains(day) else { return nil }
+            return CalendarEvent(id: id, title: d.title, calendarID: c.id, calendarName: c.title, color: c.color, day: day, start: at.minute,
+                                 end: at.minute + Int(d.end.timeIntervalSince(d.start) / 60), allDay: d.allDay, repeats: d.repeats != .never, cancelled: false, editable: c.editable, details: d)
+        }
+    }
+    func save(_ draft: EventDraft, scope: RepeatScope) async throws -> String {
+        var d = draft
+        if let i = drafts.firstIndex(where: { $0.eventID == d.eventID && d.eventID != nil }) { drafts[i] = d; return d.eventID! }
+        d.eventID = UUID().uuidString; drafts.append(d)
+        return d.eventID!
+    }
+    func delete(_ draft: EventDraft, scope: RepeatScope) async throws { drafts.removeAll { $0.eventID == draft.eventID } }
+}
+
+extension OrchidData {
+    static var demo: OrchidData {
+        var d = OrchidData()
+        let t = Day.today
+        d.areas.append(Area(key: "routine", name: "Routine", color: "#c7b8ff", task: false))
+        d.routine = [RoutineBlock(days: [0, 1, 2, 3, 4, 5, 6], start: 510, end: 550, area: "routine", title: "Morning routine", note: "", open: false),
+                     RoutineBlock(days: [0, 1, 2, 3, 4], start: 1080, end: 1140, area: "routine", title: "Reading", note: "An hour with a book.", open: false),
+                     RoutineBlock(days: [0, 1, 2, 3, 4, 5, 6], start: 720, end: 750, area: "routine", title: "Lunch", note: "", open: false)]
+        d.sleep = Array(repeating: SleepTimes(wake: 510, bed: 1470), count: 7)
+        d.tasks = [OrchidTask(title: "Write the project outline", area: "work", minutes: 60, day: t, start: 960), OrchidTask(title: "Email the registrar", area: "school", minutes: 15, day: t),
+                   OrchidTask(title: "Read chapter 4 and take notes for the seminar", area: "school", minutes: 90, day: t + 1, due: t + 2), OrchidTask(title: "Book flights", area: "personal", due: t - 1)]
+        return d
+    }
+}

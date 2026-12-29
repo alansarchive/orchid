@@ -1,0 +1,64 @@
+import XCTest
+
+/// Uses the app the way a person does, on made-up calendars.
+final class OrchidUITests: XCTestCase {
+    private var app: XCUIApplication!
+    private var window: XCUIElement { app.windows.firstMatch }
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["--demo", "-tasks", "YES", "-sidebar", "YES", "-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        XCTAssertTrue(window.waitForExistence(timeout: 20))
+        sleep(2)
+    }
+
+    private func shot(_ name: String) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("orchid-shots")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appendingPathComponent(name + ".png"))
+    }
+    private func block(_ start: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch }
+    private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+
+    func test1Views() {
+        shot("1-week")
+        app.typeKey("m", modifierFlags: []); sleep(1); shot("2-month")
+        app.typeKey("w", modifierFlags: []); sleep(1)
+        app.typeKey(" ", modifierFlags: []); sleep(1); shot("3-day")
+        app.typeKey(.escape, modifierFlags: []); sleep(1)
+        app.typeKey("s", modifierFlags: []); app.typeKey("s", modifierFlags: .command); sleep(1); shot("4-only-calendar")
+    }
+
+    func test2DragMakesAnEvent() {
+        app.typeKey("t", modifierFlags: []); sleep(1)
+        let title = app.textFields["Event title"].exists ? app.textFields["Event title"] : app.textViews.firstMatch
+        XCTAssertFalse(title.exists)
+        at(0.45, 0.90).click(); sleep(1)
+        XCTAssertFalse(title.exists, "a click on empty time must not make an event")
+        at(0.45, 0.88).press(forDuration: 0.1, thenDragTo: at(0.45, 0.95)); sleep(1)
+        shot("5-new-event")
+        app.typeText("Made by dragging"); sleep(1)
+        app.typeKey(.return, modifierFlags: []); sleep(1)
+        let made = block("Made by dragging")
+        XCTAssertTrue(made.waitForExistence(timeout: 5))
+        shot("6-saved")
+
+        let before = made.label
+        made.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: at(0.30, 0.70)); sleep(1)
+        XCTAssertNotEqual(block("Made by dragging").label, before, "dragging moves it")
+        shot("7-moved")
+        app.typeKey("z", modifierFlags: .command); sleep(1)
+        XCTAssertEqual(block("Made by dragging").label, before, "Command Z puts it back")
+
+        block("Made by dragging").click(); sleep(1); shot("8-details")
+        app.typeKey(.escape, modifierFlags: []); sleep(1)
+    }
+
+    func test3Present() {
+        app.menuBars.menuBarItems["View"].click()
+        app.menuItems["Present"].click(); sleep(3); shot("9-present")
+        app.typeKey(" ", modifierFlags: []); sleep(1); shot("10-back")
+    }
+}

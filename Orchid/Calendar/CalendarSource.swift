@@ -1,4 +1,4 @@
-import EventKit
+@preconcurrency import EventKit
 import AppKit
 
 /// Where events come from. Google sign-in can become a second source beside this one.

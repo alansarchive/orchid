@@ -31,7 +31,7 @@ final class AppModel {
     var panelShown: Bool { tasksShown || detail != nil || draft != nil }
 
     // Data
-    var data: OrchidData { didSet { store.save(data); revision += 1 } }
+    var data: OrchidData { didSet { if !DemoCalendarSource.isOn { store.save(data) }; revision += 1 } }
     var access: CalendarAccess = .waiting
     var calendars: [CalendarInfo] = []
     var hidden: Set<String> { didSet { UserDefaults.standard.set(Array(hidden), forKey: "hiddenCalendars"); revision += 1 } }
@@ -42,7 +42,7 @@ final class AppModel {
     var problem: String?
 
     @ObservationIgnored let store = Store()
-    @ObservationIgnored private let source: CalendarSource = MacCalendarSource()
+    @ObservationIgnored private let source: CalendarSource = DemoCalendarSource.isOn ? DemoCalendarSource() : MacCalendarSource()
     @ObservationIgnored weak var grid: CalendarGrid?
     @ObservationIgnored private var loaded: ClosedRange<Int>?
     @ObservationIgnored private var loading: Task<Void, Never>?
@@ -54,10 +54,10 @@ final class AppModel {
         sidebarShown = d.object(forKey: "sidebar") as? Bool ?? true
         tasksShown = d.object(forKey: "tasks") as? Bool ?? true
         panelWidth = CGFloat(d.object(forKey: "panelWidth") as? Double ?? 344)
-        presenting = d.bool(forKey: "presenting")
+        presenting = d.bool(forKey: "presenting") && !DemoCalendarSource.isOn
         hidden = Set(d.stringArray(forKey: "hiddenCalendars") ?? [])
         defaultCalendar = d.string(forKey: "defaultCalendar")
-        data = store.load()
+        data = DemoCalendarSource.isOn ? .demo : store.load()
         problem = store.problem
     }
 
