@@ -7,22 +7,13 @@ struct RootView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             WindowGlass().ignoresSafeArea()
-            HStack(spacing: 0) {
-                Sidebar(model: model).frame(width: model.sidebarShown ? Theme.sidebar : 0, alignment: .trailing).clipped().allowsHitTesting(model.sidebarShown).accessibilityHidden(!model.sidebarShown)
-                CalendarCard(model: model)
-                    .padding(.vertical, Theme.gap)
-                    .padding(.leading, model.sidebarShown ? 0 : Theme.gap)
-                    .padding(.trailing, model.panelShown ? 0 : Theme.gap)
-                RightPanel(model: model)
-            }
+            Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, panel: model.panelShown, width: model.panelWidth, view: model.view)
             if !model.sidebarShown { SidebarEdge(model: model) }
             if model.helpShown { HelpCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
             if model.presenting { PresentView(model: model).transition(.identity).zIndex(10) }
         }
         .ignoresSafeArea()
-        .font(Theme.text(14))
-        .foregroundStyle(Color.ink)
-        .tint(Color.sky)
+        .orchidStyle()
         .preferredColorScheme(.dark)
         .background(WindowSetup(showButtons: (model.sidebarShown || model.sidebarPeek) && !model.presenting))
         .confirmationDialog(model.question?.new == nil ? "Delete a repeating event" : "Change a repeating event",
@@ -43,59 +34,9 @@ struct RootView: View {
     }
 }
 
-/// The rounded window everything sits in, with the floating toolbar on top.
-struct CalendarCard: View {
-    @Bindable var model: AppModel
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            CardLayer(edge: false)
-            CalendarGridView(model: model, revision: model.revision, selected: model.selected, toolbarWidth: model.toolbarWidth)
-                .opacity(model.view == .week ? 1 : 0)
-                .allowsHitTesting(model.view == .week)
-            if model.view == .month { MonthView(model: model) }
-            Toolbar(model: model)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { model.toolbarWidth = $0 }
-                .padding(8)
-            if model.dayOpen { DayLine(model: model).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(14) }
-            if model.access == .denied { AccessNote().frame(maxWidth: .infinity, maxHeight: .infinity) }
-        }
-        .overlay(CardLayer(edge: true).allowsHitTesting(false))
-    }
-}
-
-/// The card's back and shadow, or its thin edge. Plain layers, because SwiftUI would paint the whole card again for every frame it changes width.
-private struct CardLayer: NSViewRepresentable {
-    let edge: Bool
-    func makeNSView(context: Context) -> Card { Card(edge: edge) }
-    func updateNSView(_ v: Card, context: Context) {}
-
-    final class Card: NSView {
-        private let shape = CALayer()
-        init(edge: Bool) {
-            super.init(frame: .zero)
-            wantsLayer = true
-            layerContentsRedrawPolicy = .never
-            layer?.masksToBounds = false
-            shape.cornerRadius = Theme.radius; shape.cornerCurve = .continuous
-            if edge {
-                shape.borderWidth = 1; shape.borderColor = Theme.sky.withAlphaComponent(0.13).cgColor
-            } else {
-                shape.backgroundColor = Theme.window.cgColor
-                shape.shadowColor = .black; shape.shadowOpacity = 0.3; shape.shadowRadius = 15; shape.shadowOffset = CGSize(width: 0, height: -6)
-            }
-            layer?.addSublayer(shape)
-        }
-        required init?(coder: NSCoder) { fatalError() }
-        override func hitTest(_ p: NSPoint) -> NSView? { nil }
-        override func layout() {
-            super.layout()
-            CATransaction.begin(); CATransaction.setDisableActions(true)
-            shape.frame = bounds
-            if shape.shadowOpacity > 0 { shape.shadowPath = CGPath(roundedRect: bounds, cornerWidth: min(Theme.radius, bounds.width / 2), cornerHeight: min(Theme.radius, bounds.height / 2), transform: nil) }
-            CATransaction.commit()
-        }
-    }
+extension View {
+    /// The type and colours everything starts from.
+    func orchidStyle() -> some View { font(Theme.text(14)).foregroundStyle(Color.ink).tint(Color.sky) }
 }
 
 struct Toolbar: View {
@@ -114,7 +55,7 @@ struct Toolbar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Text(title).font(Theme.text(14, .semibold)).lineLimit(1).fixedSize().padding(.leading, 10).padding(.trailing, 6)
+            if !model.tightBar { Text(title).font(Theme.text(14, .semibold)).lineLimit(1).fixedSize().padding(.leading, 10).padding(.trailing, 6) }
             PillButton(symbol: "chevron.left", help: "Back ([)") { model.page(-1) }
             PillButton("Today", help: "Today (T)") { model.goToday() }
             PillButton(symbol: "chevron.right", help: "Forward (])") { model.page(1) }
