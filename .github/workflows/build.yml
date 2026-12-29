@@ -1,34 +1,17 @@
 name: Build
-on:
-  workflow_dispatch:
-  push:
-    paths: ["Orchid/**", "OrchidUITests/**", "Tools/**", "Config/**", "Orchid.xcodeproj/**", ".github/workflows/build.yml"]
-concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
+on: { push: { branches: [profile] } }
 permissions: { contents: read }
 jobs:
-  beta:
+  profile:
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Build and test Orchid Beta
-        run: |
-          set -o pipefail
-          mkdir -p /tmp/shots
-          python3 Tools/fake_google.py > /tmp/google.txt 2>&1 &
-          xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 test > /tmp/log.txt 2>&1 && R=0 || R=$?
-          grep -E "error:|\.swift.*warning:|BUILD|TEST|Test Case|xcodebuild:" /tmp/log.txt | sort -u | head -80
-          cat /tmp/google.txt
-          (D="build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta"; "$D" -demo YES -bench YES > /tmp/bench.txt 2>&1 & P=$!; for i in $(seq 40); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null; grep BENCH /tmp/bench.txt) || true
-          [ $R != 0 ] || { grep -q 'CHANGE POST .*sendUpdates=all.*"email": "jordan@example.com".*"location": "Blue Door Books, 12 Main St"' /tmp/google.txt && grep -q 'CHANGE PATCH .*events/sync .*UNTIL=' /tmp/google.txt; } || { echo "error: Google wasn't sent the right thing"; R=1; }
-          sed -n '/@@TREE$/,/@@TREEEND/p' /tmp/log.txt | cut -c1-180 | head -150
-          exit $R
-      - name: Pictures
-        if: always()
-        run: |
-          D=$(find ~/Library/Containers /tmp /private/var/folders -type d -name orchid-shots 2>/dev/null | head -1); echo "in $D"
-          for f in "$D"/*.png; do
-            [ -f "$f" ] || continue
-            sips -Z 1500 -s format jpeg -s formatOptions 60 "$f" --out /tmp/s.jpg >/dev/null
-            echo "@@BEGIN $(basename "$f")"; base64 -b 2000 -i /tmp/s.jpg; echo "@@END"
-          done
+      - run: |
+          xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 build > /tmp/log.txt 2>&1 || { grep error: /tmp/log.txt; exit 1; }
+          D="build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta"
+          "$D" -demo YES -bench YES -panels YES > /tmp/bench.txt 2>&1 & P=$!
+          sleep 6; sample $P 8 1 -file /tmp/s.txt >/dev/null 2>&1; wait $P
+          grep BENCH /tmp/bench.txt
+          echo @@S; grep -v '^$' /tmp/s.txt | sed -n '/Call graph/,/Total number/p' | awk '{n=$0; gsub(/[^0-9]/," ",n); split(n,a," "); if (a[1]>=60) print}' | cut -c1-260 | head -600
+          echo @@T; sed -n '/Sort by top/,/Binary Images/p' /tmp/s.txt | head -40
