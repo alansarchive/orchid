@@ -150,7 +150,12 @@ final class CalendarGrid: NSView {
             if days != was { shownDays = days; day = CGFloat(anchorDay(first: Int(first.rounded()), was: was)); shownDays = was }
             slide = Slide(area: (area, end), w: (colW, w), x: (offset.x, day * w), day: day, days: days)
         }
-        if let s = slide, s.w.to < colW { presharpen(s.w.to) }
+        if let s = slide, s.w.to < colW {
+            // Days about to come into view are made now, not halfway through.
+            let first = max(0, Int(s.day.rounded(.down)))
+            for i in first...min(Day.count - 1, first + s.days) where columns[i] == nil { make(i) }
+            for i in columns.keys where i >= first && i <= first + s.days { columns[i]?.draw(at: s.w.to) }
+        }
     }
     func didSlide() {
         guard let s = slide else { return }
@@ -173,7 +178,7 @@ final class CalendarGrid: NSView {
         } else { needsLayout = true; layoutSubtreeIfNeeded(); sharpen() }
     }
 
-    private func sharpen() { for c in columns.values where c.drawnWidth != c.bounds.width { c.needsDisplay = true } }
+    private func sharpen() { for c in columns.values where c.drawnWidth != c.bounds.width && c.visibleRect.width > 0 { c.needsDisplay = true } }
     /// Draws the columns at the narrower width they're heading for, so they only ever stretch and never squeeze.
     private func presharpen(_ w: CGFloat) {
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -207,6 +212,14 @@ final class CalendarGrid: NSView {
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
+    private func make(_ i: Int) {
+        let c = DayColumn(day: i)
+        fill(c)
+        doc.addSubview(c, positioned: .below, relativeTo: nowLine)
+        columns[i] = c
+        place(c, i)
+    }
+
     private func place(_ column: DayColumn, _ index: Int) {
         let frame = NSRect(x: CGFloat(index) * colW, y: 0, width: colW, height: GridMetrics.height)
         if column.frame != frame {
@@ -229,21 +242,17 @@ final class CalendarGrid: NSView {
     private func refresh() {
         let x = offset.x, first = Int((x / colW).rounded(.down)), last = Int(((x + area) / colW).rounded(.up))
         let live = max(0, first - 2)...min(Day.count - 1, last + 2)
-        for i in Array(columns.keys) where !live.contains(i) { columns.removeValue(forKey: i)?.removeFromSuperview() }
-        for i in live where columns[i] == nil {
-            let c = DayColumn(day: i)
-            fill(c)
-            doc.addSubview(c, positioned: .below, relativeTo: nowLine)
-            columns[i] = c
-            place(c, i)
-        }
+        if slide == nil { for i in Array(columns.keys) where !live.contains(i) { columns.removeValue(forKey: i)?.removeFromSuperview() } }
+        for i in live where columns[i] == nil { make(i) }
+        // Days just off screen are left as they were after a change of width, and drawn again as they come near.
+        if !moving, link == nil { for i in (first - 1)...(last + 1) { if let c = columns[i], c.drawnWidth != colW { c.needsDisplay = true } } }
         axis.setFrameOrigin(NSPoint(x: 0, y: -offset.y))
         moveNow()
         layoutHeaders(first: first, last: last)
 
         let lead = Int((x / colW).rounded())
         let days = lead...min(Day.count - 1, lead + (model.dayOpen ? 1 : shownDays) - 1)
-        if days != model.visible, link == nil {
+        if days != model.visible, link == nil, slide == nil {
             DispatchQueue.main.async { [model] in
                 if model.visible != days { model.visible = days }
                 model.need(days)

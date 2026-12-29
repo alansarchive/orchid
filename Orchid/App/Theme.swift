@@ -17,7 +17,16 @@ enum Theme {
     static let radius: CGFloat = 14
     static let sidebar: CGFloat = 76
 
+    // Looking a font up is slow, and every block on the calendar needs one.
+    private static var fonts: [String: NSFont] = [:]
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
+        let key = "\(size) \(weight.rawValue)"
+        if let font = fonts[key] { return font }
+        let font = findFont(size, weight)
+        fonts[key] = font
+        return font
+    }
+    private static func findFont(_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont {
         let descriptor = NSFontDescriptor(fontAttributes: [
             .family: "Hanken Grotesk",
             .traits: [NSFontDescriptor.TraitKey.weight: weight.rawValue],

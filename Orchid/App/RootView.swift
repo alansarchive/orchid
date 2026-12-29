@@ -49,7 +49,7 @@ struct CalendarCard: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Color(nsColor: Theme.window)).shadow(color: .black.opacity(0.3), radius: 15, y: 6)
+            CardLayer(edge: false)
             CalendarGridView(model: model, revision: model.revision, selected: model.selected, toolbarWidth: model.toolbarWidth)
                 .opacity(model.view == .week ? 1 : 0)
                 .allowsHitTesting(model.view == .week)
@@ -60,7 +60,41 @@ struct CalendarCard: View {
             if model.dayOpen { DayLine(model: model).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(14) }
             if model.access == .denied { AccessNote().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.sky.opacity(0.13)).allowsHitTesting(false))
+        .overlay(CardLayer(edge: true).allowsHitTesting(false))
+    }
+}
+
+/// The card's back and shadow, or its thin edge. Plain layers, because SwiftUI would paint the whole card again for every frame it changes width.
+private struct CardLayer: NSViewRepresentable {
+    let edge: Bool
+    func makeNSView(context: Context) -> Card { Card(edge: edge) }
+    func updateNSView(_ v: Card, context: Context) {}
+
+    final class Card: NSView {
+        private let shape = CALayer()
+        init(edge: Bool) {
+            super.init(frame: .zero)
+            wantsLayer = true
+            layerContentsRedrawPolicy = .never
+            layer?.masksToBounds = false
+            shape.cornerRadius = Theme.radius; shape.cornerCurve = .continuous
+            if edge {
+                shape.borderWidth = 1; shape.borderColor = Theme.sky.withAlphaComponent(0.13).cgColor
+            } else {
+                shape.backgroundColor = Theme.window.cgColor
+                shape.shadowColor = .black; shape.shadowOpacity = 0.3; shape.shadowRadius = 15; shape.shadowOffset = CGSize(width: 0, height: -6)
+            }
+            layer?.addSublayer(shape)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override func hitTest(_ p: NSPoint) -> NSView? { nil }
+        override func layout() {
+            super.layout()
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            shape.frame = bounds
+            if shape.shadowOpacity > 0 { shape.shadowPath = CGPath(roundedRect: bounds, cornerWidth: min(Theme.radius, bounds.width / 2), cornerHeight: min(Theme.radius, bounds.height / 2), transform: nil) }
+            CATransaction.commit()
+        }
     }
 }
 
