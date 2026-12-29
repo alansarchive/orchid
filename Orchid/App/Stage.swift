@@ -187,7 +187,7 @@ final class StageView: FlippedView {
 
     @objc private func step(_ link: CADisplayLink) {
         if began == 0 { began = link.timestamp }
-        let t = min(1, max(0, (link.targetTimestamp - began) / 0.3)), e = CGFloat(1 - pow(1 - t, 3.4))
+        let t = min(1, max(0, (link.targetTimestamp - began) / (ProcessInfo.processInfo.arguments.contains("-slow") ? 9 : 0.3))), e = CGFloat(1 - pow(1 - t, 3.4))
         func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { t == 1 ? b : a + (b - a) * e }
         now = Room(left: mix(from.left, goal.left), right: mix(from.right, goal.right), panel: mix(from.panel, goal.panel))
         arrange()

@@ -21,7 +21,9 @@ final class DemoCalendarSource: CalendarSource {
         add("a", 2, 1140, 1260, "Dinner with a friend"); add("b", 3, 600, 840, "Team working session"); add("a", 4, 900, 960, "Haircut")
         add("a", 5, 1320, 1530, "Concert"); add("a", 6, 660, 675, "Quick call")
         // Full days, for measuring.
-        if Bench.isOn { for d in -30..<60 { for i in 0..<6 { add(i % 2 == 0 ? "a" : "b", d, 540 + i * 100, 600 + i * 100, "Something on \(i + 1) with a longer name") } } }
+        if ProcessInfo.processInfo.arguments.contains("-busy") {
+            for d in -70..<120 { for i in 0..<10 { let a = 510 + i * 75; add(i % 2 == 0 ? "a" : "b", d, a, a + (i % 3 == 0 ? 110 : 60), "Meeting \(i + 1) about a longer subject") } }
+        } else if Bench.isOn { for d in -30..<60 { for i in 0..<6 { add(i % 2 == 0 ? "a" : "b", d, 540 + i * 100, 600 + i * 100, "Something on \(i + 1) with a longer name") } } }
         var trip = EventDraft(eventID: "trip", title: "Holiday", calendarID: "c", start: Day.date(w + 4), end: Day.date(w + 5)); trip.allDay = true
         drafts.append(trip)
     }

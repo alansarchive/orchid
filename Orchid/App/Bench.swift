@@ -30,23 +30,40 @@ final class Bench: NSObject {
             let s = all.sorted(), pace = 1000 / Double(NSScreen.main?.maximumFramesPerSecond ?? 60)
             print(String(format: "BENCH %@: usual %.1f ms, 95%% %.1f ms, worst %.1f ms, missed %d of %d", name, s[s.count / 2], s[Int(Double(s.count) * 0.95)], s.last!, s.reduce(0) { $0 + max(0, Int(($1 / pace).rounded()) - 1) }, Int(all.reduce(0, +) / pace)))
         }
-        if ProcessInfo.processInfo.arguments.contains("-panels") {
-            for _ in 0..<5 { await measure("tasks panel", 0.32) { _ in model.toggleTasks() } }
+        if ProcessInfo.processInfo.arguments.contains("-check") {
+            // How long each turn of the main thread takes, so work that would miss a 120 Hz frame shows on a 60 Hz screen too.
+            var work: [Double] = [], woke = CACurrentMediaTime()
+            let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue, true, 10_000_000) { _, a in
+                if a == .afterWaiting { woke = CACurrentMediaTime() } else { work.append((CACurrentMediaTime() - woke) * 1000) }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+            func check(_ name: String, _ seconds: Double, _ act: (Int) -> Void) async {
+                work = []
+                await measure(name, seconds, act)
+                let s = work.sorted()
+                print(String(format: "BENCH   work: worst %.1f ms, over 8.3 ms %d, over 16.7 ms %d", s.last ?? 0, s.filter { $0 > 8.3 }.count, s.filter { $0 > 16.7 }.count))
+            }
+            func swipe(_ speed: CGFloat) async {
+                await check("swipe at \(Int(speed)) points a second", 1.0) { i in
+                    Task {
+                        model.weekGrid?.swipeStart()
+                        var last = CACurrentMediaTime(); let end = last + 0.9
+                        while last < end { try? await Task.sleep(for: .milliseconds(7)); let n = CACurrentMediaTime(); model.weekGrid?.swipe(by: (i % 2 == 0 ? 1 : -1) * speed * (n - last)); last = n }
+                        model.weekGrid?.swipeEnd()
+                    }
+                }
+            }
+            for tasks in [false, true] {
+                if model.tasksShown != tasks { model.toggleTasks(); try? await Task.sleep(for: .seconds(1)) }
+                print("BENCH tasks \(tasks ? "open" : "closed")")
+                await swipe(900); await swipe(3500)
+            }
+            await check("tasks panel", 0.36) { _ in model.toggleTasks() }
+            await check("sidebar", 0.36) { _ in model.toggleSidebar() }
             fflush(stdout); exit(0)
         }
-        if ProcessInfo.processInfo.arguments.contains("-views") {
-            for place in ["week", "open day", "month"] {
-                if place == "open day" { model.openDay(model.today) }
-                if place == "month" { model.closeDay(); try? await Task.sleep(for: .seconds(1)); model.show(.month) }
-                try? await Task.sleep(for: .seconds(1))
-                await measure("\(place): tasks panel", 0.32) { _ in model.toggleTasks() }
-                await measure("\(place): sidebar", 0.32) { _ in model.toggleSidebar() }
-                model.grid?.willResize()
-                await measure("\(place): dragging the edge", 0.4) { i in
-                    Task { for n in 0..<24 { model.resizePanel(i % 2 == 0 ? 300 + CGFloat(n) * 6 : 438 - CGFloat(n) * 6); try? await Task.sleep(for: .milliseconds(8)) } }
-                }
-                model.grid?.didResize()
-            }
+        if ProcessInfo.processInfo.arguments.contains("-panels") {
+            for _ in 0..<5 { await measure("tasks panel", 0.32) { _ in model.toggleTasks() } }
             fflush(stdout); exit(0)
         }
         await measure("tasks panel", 0.32) { _ in model.toggleTasks() }

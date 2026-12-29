@@ -17,9 +17,9 @@ jobs:
           mkdir -p /tmp/shots
           python3 Tools/fake_google.py > /tmp/google.txt 2>&1 &
           xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 test > /tmp/log.txt 2>&1 && R=0 || R=$?
-          grep -E "CHECK|error:|\.swift.*warning:|BUILD|TEST|Test Case|xcodebuild:" /tmp/log.txt | sort -u | head -80
+          grep -E "error:|\.swift.*warning:|BUILD|TEST|Test Case|xcodebuild:" /tmp/log.txt | sort -u | head -80
           cat /tmp/google.txt
-          (D="build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta"; for n in 1 2; do "$D" -demo YES -bench YES -views YES > /tmp/bench.txt 2>&1 & P=$!; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null; grep BENCH /tmp/bench.txt; done) || true
+          (D="build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta"; for b in "-calm YES" "-busy YES" "-busy YES"; do echo "BENCH == $b"; "$D" -demo YES -bench YES -check YES -tasks NO -sidebar YES $b > /tmp/bench.txt 2>&1 & P=$!; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null; grep BENCH /tmp/bench.txt; done) || true
           sed -n '/@@TREE$/,/@@TREEEND/p' /tmp/log.txt | cut -c1-180 | head -150
           for f in ~/Library/Logs/DiagnosticReports/Orchid*.ips; do [ -f "$f" ] && python3 Tools/crash.py "$f"; done
           exit $R

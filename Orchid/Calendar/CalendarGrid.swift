@@ -520,6 +520,11 @@ final class CalendarGrid: NSView {
 
     // MARK: Moving
 
+    /// For the check: a swipe's worth of movement, the way the scroll view moves on a real one.
+    func swipe(by dx: CGFloat) { scroll.contentView.scroll(to: NSPoint(x: offset.x + dx, y: offset.y)); scroll.reflectScrolledClipView(scroll.contentView) }
+    func swipeStart() { swipeBegan() }
+    func swipeEnd() { settled() }
+
     func select(_ day: Int) {
         let day = min(max(0, day), Day.count - 1)
         model.selected = day
