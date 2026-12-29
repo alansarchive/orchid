@@ -8,7 +8,7 @@ final class OrchidUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = true
         app = XCUIApplication()
-        app.launchArguments = ["--demo", "-tasks", "YES", "-sidebar", "YES", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments = ["-demo", "YES", "-tasks", "YES", "-sidebar", "YES", "-ApplePersistenceIgnoreState", "YES"]
         app.launch()
         XCTAssertTrue(window.waitForExistence(timeout: 20))
         sleep(2)

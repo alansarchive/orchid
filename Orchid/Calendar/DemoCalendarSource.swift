@@ -1,8 +1,8 @@
 import Foundation
 
-/// Made-up calendars for testing, used when Orchid starts with `--demo`. Nothing real is read or changed.
+/// Made-up calendars for testing, used when Orchid starts with `-demo YES`. Nothing real is read or changed.
 final class DemoCalendarSource: CalendarSource {
-    static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("--demo") }
+    static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
     var onChange: (() -> Void)?
     private var drafts: [EventDraft] = []
     private let list = [
