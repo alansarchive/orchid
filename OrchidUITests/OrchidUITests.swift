@@ -92,11 +92,11 @@ final class OrchidUITests: XCTestCase {
     func test6Playful() {
         at(0.45, 0.50).scroll(byDeltaX: -40, deltaY: 0); shot("19-swiping"); sleep(2); shot("20-settled")
         app.typeKey("t", modifierFlags: []); sleep(1)
-        at(0.284, 0.505).hover(); usleep(400_000); shot("21-owl")
+        at(0.278, 0.445).hover(); usleep(400_000); shot("21-owl")
         app.typeKey("s", modifierFlags: []); sleep(1)
         at(0.996, 0.5).hover(); usleep(500_000); shot("22-right-edge")
         at(0.996, 0.5).click(); sleep(1); shot("23-week-panel")
-        at(0.037, 0.71).hover(); usleep(400_000); shot("24-tip")
+        at(0.037, 0.76).hover(); usleep(400_000); shot("24-tip")
     }
 
     /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.

@@ -96,8 +96,8 @@ final class CalendarGrid: NSView {
         guard bounds.width > GridMetrics.axis + 40, bounds.height > 40 else { return }
         scroll.frame = NSRect(x: GridMetrics.axis, y: 0, width: area, height: bounds.height)
         axisClip.frame = NSRect(x: 0, y: 0, width: GridMetrics.axis, height: bounds.height)
-        // With only a few days there's no room to float, so the hours get a background.
-        axisClip.layer?.backgroundColor = !model.dayOpen && (slide?.days ?? shownDays) <= 3 ? Theme.window.cgColor : nil
+        // With a few days, or one, the hours get a background, so the day before doesn't show under them.
+        axisClip.layer?.backgroundColor = model.dayOpen || (slide?.days ?? shownDays) <= 3 ? Theme.window.cgColor : nil
         axis.build()
         axis.frame.size = NSSize(width: GridMetrics.axis, height: GridMetrics.height)
         headerBox.frame = NSRect(x: GridMetrics.axis, y: 0, width: area, height: bounds.height)
