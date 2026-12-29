@@ -1,7 +1,7 @@
 @preconcurrency import EventKit
 import AppKit
 
-/// Where events come from. Google sign-in can become a second source beside this one.
+/// Where events come from: this Mac's calendars, or Google.
 protocol CalendarSource: AnyObject {
     var onChange: (() -> Void)? { get set }
     func connect() async -> CalendarAccess
@@ -134,8 +134,8 @@ final class MacCalendarSource: CalendarSource, @unchecked Sendable {
         }
     }
 
-    private static func status(_ s: EKParticipantStatus) -> String {
-        switch s { case .accepted: return "Going"; case .declined: return "Not going"; case .tentative: return "Maybe"; default: return "No answer yet" }
+    private static func answer(_ s: EKParticipantStatus) -> String {
+        switch s { case .accepted: return "accepted"; case .declined: return "declined"; case .tentative: return "tentative"; default: return "needsAction" }
     }
 
     private func run<T>(_ work: @escaping (EKEventStore) -> T) async -> T {
@@ -151,26 +151,36 @@ final class MacCalendarSource: CalendarSource, @unchecked Sendable {
 
     private static func convert(_ event: EKEvent) -> [CalendarEvent] {
         guard let start = event.startDate, let end = event.endDate, let calendar = event.calendar else { return [] }
-        let key = (event.eventIdentifier ?? event.calendarItemIdentifier) + "@\(Int(start.timeIntervalSince1970))"
-        let draft = EventDraft(eventID: event.eventIdentifier, originalStart: start, title: event.title ?? "", calendarID: calendar.calendarIdentifier,
+        let info = CalendarInfo(id: calendar.calendarIdentifier, title: calendar.title, account: calendar.source?.title ?? "", color: hex(calendar.color), editable: calendar.allowsContentModifications)
+        let draft = EventDraft(eventID: event.eventIdentifier, originalStart: start, title: event.title ?? "", calendarID: info.id,
                                start: start, end: end, allDay: event.isAllDay, repeats: rule(event), location: event.location ?? "", notes: event.notes ?? "",
                                url: event.url?.absoluteString ?? "",
-                               guests: (event.attendees ?? []).map { Guest(name: $0.name ?? $0.url.absoluteString.replacingOccurrences(of: "mailto:", with: ""), status: status($0.participantStatus)) })
+                               guests: (event.attendees ?? []).map {
+                                   let mail = $0.url.absoluteString.replacingOccurrences(of: "mailto:", with: "")
+                                   return Guest(name: $0.name ?? mail, email: mail, answer: answer($0.participantStatus), me: $0.isCurrentUser)
+                               })
         // Someone else's invitation can't be moved from here.
-        let editable = calendar.allowsContentModifications && (event.organizer == nil || event.organizer?.isCurrentUser == true)
+        return CalendarEvent.days(draft, key: event.eventIdentifier ?? event.calendarItemIdentifier, calendar: info, repeats: event.hasRecurrenceRules,
+                                  cancelled: event.status == .canceled, editable: info.editable && (event.organizer == nil || event.organizer?.isCurrentUser == true))
+    }
+}
+
+extension CalendarEvent {
+    /// An event as the grid shows it: one piece for each day it's on.
+    static func days(_ d: EventDraft, key: String, calendar: CalendarInfo, repeats: Bool, cancelled: Bool = false, editable: Bool) -> [CalendarEvent] {
+        var draft = d; draft.cameFrom = calendar.id
         func make(_ day: Int, _ s: Int, _ e: Int, allDay: Bool) -> CalendarEvent {
-            CalendarEvent(id: "\(key)#\(day)", title: event.title?.isEmpty == false ? event.title : "(no title)",
-                          calendarID: calendar.calendarIdentifier, calendarName: calendar.title, color: hex(calendar.color),
-                          day: day, start: s, end: e, allDay: allDay, repeats: event.hasRecurrenceRules,
-                          cancelled: event.status == .canceled, editable: editable, details: draft)
+            CalendarEvent(id: "\(key)@\(Int(d.start.timeIntervalSince1970))#\(day)", title: d.title.isEmpty ? "(no title)" : d.title,
+                          calendarID: calendar.id, calendarName: calendar.title, color: calendar.color,
+                          day: day, start: s, end: e, allDay: allDay, repeats: repeats, cancelled: cancelled, editable: editable, details: draft)
         }
-        if event.isAllDay || end.timeIntervalSince(start) >= 86_400 {
-            let first = Day.index(calendarDay: start)
-            let last = max(first, Day.index(calendarDay: end.addingTimeInterval(-1)))
+        if d.allDay || d.end.timeIntervalSince(d.start) >= 86_400 {
+            let first = Day.index(calendarDay: d.start)
+            let last = max(first, Day.index(calendarDay: d.allDay ? d.end : d.end.addingTimeInterval(-1)))
             return (first...last).map { make($0, 0, 0, allDay: true) }
         }
-        let at = Day.split(start)
-        let stop = at.minute + max(15, Int(end.timeIntervalSince(start) / 60))
+        let at = Day.split(d.start)
+        let stop = at.minute + max(15, Int(d.end.timeIntervalSince(d.start) / 60))
         let edge = GridMetrics.end
         if stop <= edge { return [make(at.day, at.minute, stop, allDay: false)] }
         // Runs past the bottom of the column, so the rest continues on the next day.

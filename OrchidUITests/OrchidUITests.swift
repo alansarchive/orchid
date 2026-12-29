@@ -7,8 +7,12 @@ final class OrchidUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = true
+        if !name.contains("Google") { launch() }
+    }
+
+    private func launch(_ more: [String] = []) {
         app = XCUIApplication()
-        app.launchArguments = ["-demo", "YES", "-tasks", "YES", "-sidebar", "YES", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments = ["-demo", "YES", "-tasks", "YES", "-sidebar", "YES", "-ApplePersistenceIgnoreState", "YES"] + more
         app.launch()
         XCTAssertTrue(window.waitForExistence(timeout: 20))
         sleep(2)
@@ -61,5 +65,39 @@ final class OrchidUITests: XCTestCase {
         app.menuBars.menuBarItems["View"].click()
         app.menuItems["Present"].click(); sleep(3); shot("9-present")
         app.typeKey(" ", modifierFlags: []); sleep(1); shot("10-back")
+    }
+
+    /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.
+    func test4Google() {
+        launch(["-fakeGoogle", "YES", "-defaultCalendar", "google|me@example.com|me@example.com"])
+        app.typeKey("t", modifierFlags: []); sleep(1)
+        XCTAssertTrue(block("Team sync").waitForExistence(timeout: 5))
+        at(0.45, 0.88).press(forDuration: 0.1, thenDragTo: at(0.45, 0.95)); sleep(1)
+        app.typeText("Coffee"); sleep(1)
+        let guests = app.textFields["Add guests"]
+        XCTAssertTrue(guests.exists)
+        guests.click(); app.typeText("jo")
+        let jordan = app.buttons["Jordan Lee, jordan@example.com"]
+        XCTAssertTrue(jordan.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Jo Park, jo.park@example.com"].exists, "someone who only sent mail is suggested")
+        shot("11-guests")
+        jordan.click()
+        app.textFields["Location"].click(); app.typeText("blue")
+        let place = app.buttons["Blue Door Books, 12 Main St"]
+        XCTAssertTrue(place.waitForExistence(timeout: 5)); shot("12-place")
+        place.click(); sleep(1)
+        app.buttons["Add event"].click()
+        let send = app.buttons["Send email"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5)); shot("13-ask")
+        send.click(); sleep(2)
+        XCTAssertTrue(block("Coffee").exists); shot("14-google")
+
+        block("Team sync").click(); sleep(1); shot("15-series")
+        app.typeKey(.escape, modifierFlags: []); sleep(1)
+        block("Team sync").click(); sleep(1)
+        app.buttons["Delete (⌫)"].firstMatch.exists ? app.buttons["Delete (⌫)"].firstMatch.click() : app.buttons["Delete"].firstMatch.click()
+        let later = app.buttons["This and later ones"]
+        XCTAssertTrue(later.waitForExistence(timeout: 5)); later.click(); sleep(2)
+        XCTAssertFalse(block("Team sync").exists)
     }
 }

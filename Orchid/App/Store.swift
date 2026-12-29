@@ -16,16 +16,14 @@ struct OrchidData: Codable {
 }
 
 final class Store {
-    let folder: URL
-    private var file: URL { folder.appendingPathComponent("orchid.json") }
+    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(Bundle.main.bundleIdentifier ?? "orchid", isDirectory: true)
+    private var file: URL { Self.folder.appendingPathComponent("orchid.json") }
     private let queue = DispatchQueue(label: "orchid.store")
     /// Set when the file couldn't be read. Nothing is saved then, so a file we don't understand is never overwritten.
     private(set) var problem: String?
 
     init() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        folder = support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "orchid", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
     }
 
     func load() -> OrchidData {

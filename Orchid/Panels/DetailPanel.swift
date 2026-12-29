@@ -8,7 +8,7 @@ struct DetailPanel: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     if let e = model.detail?.event, e.editable {
-                        Button { model.deleteEvent(e) } label: { Image(systemName: "trash").frame(width: 30, height: 30) }.buttonStyle(.plain).foregroundStyle(Color.mute).help("Delete (⌫)")
+                        Button { model.deleteEvent(e) } label: { Image(systemName: "trash").frame(width: 30, height: 30) }.buttonStyle(.plain).foregroundStyle(Color.mute).help("Delete (⌫)").accessibilityLabel("Delete")
                     }
                     Spacer()
                     Button { model.closePanel() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30) }
@@ -68,15 +68,11 @@ struct EventEditor: View {
                     Label { Text(c.title) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(hex: c.color)) }.tag(c.id)
                 }
             }
-            field("mappin.and.ellipse", "Location", \.location)
-            field("link", "Link", \.url)
+            GuestField(model: model, draft: draft, editable: editable)
+            PlaceField(text: bind(\.location))
+            if draft.inGoogle { meet }
+            if !draft.inGoogle || !draft.url.isEmpty { field("link", "Link", \.url) }
             if let link = URL(string: draft.url), link.scheme == "https" { Link("Open link", destination: link).font(Theme.text(13, .semibold)) }
-            if !draft.guests.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Guests").font(Theme.text(13, .semibold)).foregroundStyle(Color.mute)
-                    ForEach(draft.guests) { g in HStack { Text(g.name).lineLimit(1); Spacer(); Text(g.status).foregroundStyle(Color.mute).font(Theme.text(12.5)) } }
-                }
-            }
             field("text.alignleft", "Notes", \.notes, lines: 3...12)
 
             if editable {
@@ -89,6 +85,14 @@ struct EventEditor: View {
         .disabled(!editable)
         .onAppear { if draft.isNew { titleFocused = true } }
         .onKeyPress(.escape) { model.closePanel(); return .handled }
+    }
+
+    @ViewBuilder private var meet: some View {
+        if let link = URL(string: draft.meet), link.scheme == "https" {
+            Link(destination: link) { Label("Join Google Meet", systemImage: "video").font(Theme.text(13.5, .semibold)) }
+        } else {
+            Toggle("Add Google Meet", isOn: bind(\.addMeet))
+        }
     }
 
     private func field(_ symbol: String, _ name: String, _ key: WritableKeyPath<EventDraft, String>, lines: ClosedRange<Int> = 1...3) -> some View {

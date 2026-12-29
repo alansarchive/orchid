@@ -32,6 +32,11 @@ struct RootView: View {
             Button("All of them") { model.answer(.all) }
             Button("Cancel", role: .cancel) { model.answer(nil) }
         }
+        .background(Color.clear.confirmationDialog(model.mail?.title ?? "", isPresented: Binding(get: { model.mail != nil }, set: { if !$0 { model.answerMail(nil) } })) {
+            Button("Send email") { model.answerMail(true) }
+            Button("Save without emailing") { model.answerMail(false) }
+            Button("Go back", role: .cancel) { model.answerMail(nil) }
+        })
         .alert("Orchid", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
             Button("OK") { model.problem = nil }
         } message: { Text(model.problem ?? "") }

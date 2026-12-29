@@ -86,7 +86,7 @@ struct OrchidTask: Codable, Identifiable, Hashable {
     var isDone: Bool { doneAt != nil }
 }
 
-struct CalendarInfo: Identifiable, Hashable {
+struct CalendarInfo: Identifiable, Hashable, Codable {
     var id: String
     var title: String
     var account: String
@@ -122,8 +122,15 @@ enum RepeatScope { case this, following, all }
 
 struct Guest: Hashable, Identifiable {
     var name: String
-    var status: String
-    var id: String { name }
+    var email: String
+    /// Google's word for the answer: needsAction, accepted, declined or tentative.
+    var answer = "needsAction"
+    var optional = false
+    var me = false
+    var id: String { email }
+    var status: String {
+        switch answer { case "accepted": return "Going"; case "declined": return "Not going"; case "tentative": return "Maybe"; default: return "No answer yet" }
+    }
 }
 
 /// An event being made or changed.
@@ -141,6 +148,17 @@ struct EventDraft: Hashable {
     var notes = ""
     var url = ""
     var guests: [Guest] = []
+    /// The video link, and whether to make one when saving.
+    var meet = ""
+    var addMeet = false
+    /// The series this is one repeat of, in Google.
+    var series: String?
+    /// The calendar it was on when it was loaded.
+    var cameFrom: String?
+    /// Whether Google emails the guests about this change.
+    var notify = false
+    var inGoogle: Bool { calendarID.hasPrefix(GoogleSource.prefix) }
+    var hasOthers: Bool { guests.contains { !$0.me } }
     var isNew: Bool { eventID == nil }
 
     /// Moves the start and keeps the length.

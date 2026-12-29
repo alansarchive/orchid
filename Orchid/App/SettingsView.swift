@@ -6,6 +6,7 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
+            Tab("Accounts", systemImage: "person.crop.circle") { AccountsView(accounts: model.accounts, people: model.people) }
             Tab("Calendars", systemImage: "calendar") {
                 Form {
                     Section {
@@ -13,7 +14,7 @@ struct SettingsView: View {
                             ForEach(model.calendars.filter(\.editable)) { Text("\($0.title) (\($0.account))").tag(Optional($0.id)) }
                         }
                     } footer: {
-                        Text("These are the calendars on this Mac. To add an account, open System Settings, then Internet Accounts.")
+                        Text("These are your Google calendars and the ones on this Mac. Add Google accounts under Accounts.")
                     }
                     ForEach(Dictionary(grouping: model.calendars, by: \.account).sorted { $0.key < $1.key }, id: \.key) { account, list in
                         Section(account) {
@@ -31,5 +32,36 @@ struct SettingsView: View {
             }
         }
         .frame(width: 480, height: 460)
+    }
+}
+
+struct AccountsView: View {
+    @Bindable var accounts: GoogleAccounts
+    let people: People
+    @State private var choosing = false
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(accounts.emails, id: \.self) { email in
+                    HStack { Text(email); Spacer(); Button("Sign out") { accounts.remove(email) } }
+                }
+                if accounts.ready {
+                    if accounts.signingIn {
+                        HStack { ProgressView().controlSize(.small); Text("Finish signing in in your browser"); Spacer(); Button("Cancel") { accounts.cancel() } }
+                    } else {
+                        Button(accounts.emails.isEmpty ? "Sign in with Google" : "Add another Google account") { accounts.add() }
+                    }
+                } else {
+                    Button("Choose the Google client file") { choosing = true }
+                }
+            } header: { Text("Google") } footer: {
+                if let p = accounts.problem { Text(p).foregroundStyle(.red) }
+                else if people.reading { Text("Reading your contacts and who has emailed you, for guest suggestions. This stays on your Mac.") }
+                else if !accounts.ready { Text("It's the Desktop app client file you downloaded from Google Cloud.") }
+            }
+        }
+        .formStyle(.grouped)
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.json]) { if case .success(let url) = $0 { accounts.useClientFile(url) } }
     }
 }

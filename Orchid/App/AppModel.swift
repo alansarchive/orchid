@@ -21,6 +21,7 @@ final class AppModel {
     var detail: Block?
     var draft: EventDraft?
     var question: ScopeQuestion?
+    var mail: MailQuestion?
     var defaultCalendar: String? { didSet { UserDefaults.standard.set(defaultCalendar, forKey: "defaultCalendar") } }
     var helpShown = false
     var presenting: Bool { didSet { UserDefaults.standard.set(presenting, forKey: "presenting") } }
@@ -42,9 +43,13 @@ final class AppModel {
     var problem: String?
 
     @ObservationIgnored let store = Store()
-    @ObservationIgnored private let source: CalendarSource = DemoCalendarSource.isOn ? DemoCalendarSource() : MacCalendarSource()
+    @ObservationIgnored private let google = GoogleSource()
+    @ObservationIgnored private lazy var source = AllCalendars(mac: DemoCalendarSource.isOn ? DemoCalendarSource() : MacCalendarSource(), google: google)
+    let accounts = GoogleAccounts()
+    let people = People()
     @ObservationIgnored weak var grid: CalendarGrid?
     @ObservationIgnored private var loaded: ClosedRange<Int>?
+    @ObservationIgnored private var refreshed = Date.distantPast
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var clock: Timer?
     @ObservationIgnored private var keys: Any?
@@ -73,20 +78,41 @@ final class AppModel {
             return used ? nil : event
         }
         source.onChange = { [weak self] in MainActor.assumeIsolated { self?.reload() } }
+        google.onProblem = { [weak self] text in Task { @MainActor in if self?.accounts.problem != text { self?.accounts.problem = text; self?.problem = text } } }
+        accounts.onChange = { [weak self] in self?.accountsChanged() }
+        google.use(accounts.emails)
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh(after: 30) }
+        }
         access = await source.connect()
+        reload()
+        if !accounts.emails.isEmpty { people.update(accounts.emails) }
+    }
+
+    private func accountsChanged() {
+        accounts.problem = nil
+        google.use(accounts.emails)
+        people.update(accounts.emails)
+        Task { access = await source.connect(); reload() }
+    }
+
+    /// Google doesn't tell Orchid when something changed, so it's asked again now and then.
+    private func refresh(after seconds: TimeInterval) {
+        guard !accounts.emails.isEmpty, Date().timeIntervalSince(refreshed) > seconds, question == nil, mail == nil else { return }
         reload()
     }
 
     private func tick() {
         let m = Day.nowMinute, t = Day.today
         if m != minute { minute = m; grid?.moveNow() }
+        refresh(after: 180)
         if t != today { today = t; revision += 1 }
     }
 
     // MARK: Events
 
     func reload() {
-        loaded = nil
+        loaded = nil; refreshed = Date()
         guard access == .allowed else { return }
         Task {
             calendars = await source.calendars()
@@ -105,6 +131,12 @@ final class AppModel {
         loaded = want
         loading?.cancel()
         loading = Task {
+            if events.isEmpty {
+                // What's on this Mac comes first, and Google's answer follows.
+                let quick = await source.quick(days: want)
+                if Task.isCancelled { return }
+                events = Dictionary(grouping: quick, by: \.day); revision += 1
+            }
             let found = await source.events(days: want)
             if Task.isCancelled { return }
             events = Dictionary(grouping: found, by: \.day)
@@ -249,14 +281,48 @@ final class AppModel {
     }
 
     private func commit(_ new: EventDraft, was old: EventDraft?, scope: RepeatScope) {
+        guard new.inGoogle, new.hasOthers || old?.hasOthers == true else { write(new, was: old, scope: scope); return }
+        let open = detail
+        ask(MailQuestion(title: old == nil ? "Email the invitation to your guests?" : "Email your guests about this change?") { [weak self] send in
+            guard let self else { return }
+            guard let send else {
+                // Nothing was saved, so what was typed comes back.
+                if old == nil || open != nil { detail = open; draft = new }
+                reload(); return
+            }
+            var new = new; new.notify = send
+            write(new, was: old, scope: scope)
+        })
+    }
+
+    private func ask(_ q: MailQuestion) {
+        // A question about repeats may still be closing.
+        Task { try? await Task.sleep(for: .milliseconds(250)); mail = q }
+    }
+    func answerMail(_ send: Bool?) {
+        guard let q = mail else { return }
+        mail = nil
+        q.then(send)
+    }
+
+    /// Shows a change at once; the reload after saving confirms it.
+    private func place(_ new: EventDraft, was old: EventDraft?) {
+        if let old { for day in events.keys { events[day]?.removeAll { $0.details.eventID == old.eventID && $0.details.originalStart == old.originalStart } } }
+        guard let c = calendars.first(where: { $0.id == new.calendarID }) else { return }
+        for e in CalendarEvent.days(new, key: new.eventID ?? "new", calendar: c, repeats: false, editable: false) { events[e.day, default: []].append(e) }
+        revision += 1
+    }
+
+    private func write(_ new: EventDraft, was old: EventDraft?, scope: RepeatScope) {
+        if scope == .this { place(new, was: old) }
         Task {
             do {
                 let id = try await source.save(new, scope: scope)
                 if let old {
                     // Undo only covers changes that can be put back exactly.
-                    if scope == .this, old.repeats == .never { remember("Undo change") { var back = old; back.eventID = id; back.originalStart = new.start; return .save(back) } }
-                } else {
-                    remember("Undo new event") { var made = new; made.eventID = id; made.originalStart = new.start; return .delete(made) }
+                    if scope == .this, old.repeats == .never, new.repeats == .never, !new.hasOthers, !old.hasOthers { remember("Undo change") { var back = old; back.eventID = id; back.originalStart = new.start; back.cameFrom = new.calendarID; return .save(back) } }
+                } else if !new.hasOthers {
+                    remember("Undo new event") { var made = new; made.eventID = id; made.originalStart = new.start; made.cameFrom = new.calendarID; return .delete(made) }
                 }
             } catch { problem = "That change wasn't saved. " + error.localizedDescription }
             reload()
@@ -264,10 +330,20 @@ final class AppModel {
     }
 
     private func remove(_ old: EventDraft, scope: RepeatScope) {
+        guard old.inGoogle, old.hasOthers else { erase(old, scope: scope); return }
+        ask(MailQuestion(title: "Email your guests that this is cancelled?") { [weak self] send in
+            guard let send else { return }
+            var old = old; old.notify = send
+            self?.erase(old, scope: scope)
+        })
+    }
+
+    private func erase(_ old: EventDraft, scope: RepeatScope) {
+        if scope == .this { for day in events.keys { events[day]?.removeAll { $0.details.eventID == old.eventID && $0.details.originalStart == old.originalStart } }; revision += 1 }
         Task {
             do {
                 try await source.delete(old, scope: scope)
-                if old.repeats == .never, old.guests.isEmpty { remember("Undo delete") { var back = old; back.eventID = nil; back.originalStart = nil; return .save(back) } }
+                if old.repeats == .never, old.guests.isEmpty { remember("Undo delete") { var back = old; back.eventID = nil; back.originalStart = nil; back.cameFrom = nil; return .save(back) } }
             } catch { problem = "That event wasn't deleted. " + error.localizedDescription }
             reload()
         }
@@ -300,18 +376,9 @@ final class AppModel {
             new.start = Day.moment(day, start); new.end = Day.moment(day, end)
             guard new != event.details else { return }
             draft = nil; detail = nil
-            show(event, at: new)
+            place(new, was: event.details)
             change(event, to: new)
         }
-    }
-    /// Shows the new time at once; the reload after saving confirms it.
-    private func show(_ event: CalendarEvent, at new: EventDraft) {
-        events[event.day]?.removeAll { $0.id == event.id }
-        var e = event
-        let at = Day.split(new.start)
-        e.day = at.day; e.start = at.minute; e.end = at.minute + max(15, Int(new.end.timeIntervalSince(new.start) / 60))
-        events[e.day, default: []].append(e)
-        revision += 1
     }
 
     // MARK: Moving around
@@ -397,4 +464,10 @@ struct ScopeQuestion {
     var event: CalendarEvent
     /// nil means delete.
     var new: EventDraft?
+}
+
+/// Asked before Google emails anyone.
+struct MailQuestion {
+    var title: String
+    var then: (Bool?) -> Void
 }
