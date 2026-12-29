@@ -3,22 +3,6 @@ import AppKit
 
 /// The week and open-day calendar. It's AppKit rather than SwiftUI so scrolling stays at the display's full frame rate:
 /// each day is one layer that's drawn once and then only moved.
-struct CalendarGridView: NSViewRepresentable {
-    let model: AppModel
-    let revision: Int
-    let selected: Int
-    let toolbarWidth: CGFloat
-
-    func makeNSView(context: Context) -> CalendarGrid {
-        let grid = CalendarGrid(model: model)
-        model.grid = grid
-        return grid
-    }
-    func updateNSView(_ grid: CalendarGrid, context: Context) {
-        grid.update(revision: revision, selected: selected, toolbarWidth: toolbarWidth)
-    }
-}
-
 final class CalendarGrid: NSView {
     private unowned let model: AppModel
     private let scroll = NSScrollView()
@@ -47,9 +31,9 @@ final class CalendarGrid: NSView {
     private var weekFirst: Int?
 
     /// A side panel sliding: the columns go from one width to another as the space changes, stretched rather than redrawn.
-    private struct Slide { var area: (from: CGFloat, to: CGFloat); var w: (from: CGFloat, to: CGFloat); var x: (from: CGFloat, to: CGFloat); var day: CGFloat; var days: Int }
+    private struct Slide { var area: (from: CGFloat, to: CGFloat); var w: (from: CGFloat, to: CGFloat); var x: (from: CGFloat, to: CGFloat); var day: CGFloat; var days: Int; var home: CGFloat }
     private var slide: Slide?
-    private var resizing = false
+    private(set) var resizing = false
     /// While anything changes width nothing is redrawn; the columns are drawn again, sharp, when it's done.
     private var moving: Bool { slide != nil || resizing || (link != nil && animFrom.w != animTo.w) }
     private var pillLink: CADisplayLink?
@@ -141,14 +125,14 @@ final class CalendarGrid: NSView {
     func willSlide(by change: CGFloat) {
         guard ready, colW > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         if link != nil { finishAnimation() }
-        let end = max(1, area + change), first = offset.x / colW
+        let end = max(1, area + change), home = slide?.home ?? offset.x / colW
         if model.dayOpen {
-            slide = Slide(area: (area, end), w: (colW, end), x: (offset.x, CGFloat(selected) * end), day: CGFloat(selected), days: shownDays)
+            slide = Slide(area: (area, end), w: (colW, end), x: (offset.x, CGFloat(selected) * end), day: CGFloat(selected), days: shownDays, home: home)
         } else {
             let days = daysThatFit(end), w = (end / CGFloat(days)).rounded(.down), was = shownDays
-            var day = first
-            if days != was { shownDays = days; day = CGFloat(anchorDay(first: Int(first.rounded()), was: was)); shownDays = was }
-            slide = Slide(area: (area, end), w: (colW, w), x: (offset.x, day * w), day: day, days: days)
+            var day = home
+            if days != was { shownDays = days; day = CGFloat(anchorDay(first: Int(home.rounded()), was: was)); shownDays = was }
+            slide = Slide(area: (area, end), w: (colW, w), x: (offset.x, day * w), day: day, days: days, home: home)
         }
         if let s = slide, s.w.to < colW {
             // Days about to come into view are made now, not halfway through.
@@ -458,11 +442,13 @@ final class CalendarGrid: NSView {
 
     /// A single click never makes an event. It opens what's there, or closes the panel.
     private func clicked(_ p: NSPoint) {
-        if overNowLine(p) { model.present(from: unit(p)); return }
         let day = Int(p.x / colW), local = NSPoint(x: p.x - CGFloat(day) * colW, y: p.y)
+        // A tick next to the line is still a tick.
+        if let block = columns[day]?.block(at: local), let task = block.task, columns[day]?.tick(at: local, in: block) == true { model.toggle(task.id); return }
+        if overNowLine(p) { model.present(from: unit(p)); return }
         guard let block = columns[day]?.block(at: local) else { model.finishEditing(); return }
         if block.id == Block.draftID { return }
-        if let task = block.task, columns[day]?.tick(at: local, in: block) == true { model.toggle(task.id) } else { model.open(block) }
+        model.open(block)
     }
     func showHovered() {
         guard let h = hovered, let block = columns[h.day]?.blocks.first(where: { $0.id == h.id }) else { return }

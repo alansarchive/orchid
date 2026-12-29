@@ -26,7 +26,8 @@ final class AppModel {
     var helpShown = false
     var presenting: Bool { didSet { UserDefaults.standard.set(presenting, forKey: "presenting") } }
     var presentFrom = UnitPoint.center
-    var toolbarWidth: CGFloat = 0
+    /// The toolbar without its dates, in a small window.
+    var tightBar = false
     var filter: TaskFilter = .all
 
     var panelShown: Bool { tasksShown || detail != nil || draft != nil }
@@ -391,7 +392,7 @@ final class AppModel {
     func closeDay() { finishEditing(); dayOpen = false; grid?.closeDay() }
     func goToday() {
         selected = today; month = today
-        if view == .week { if dayOpen { closeDay() }; grid?.goNow(animated: true) }
+        if view == .week { if dayOpen { closeDay() }; grid?.goNow(animated: true) } else { show(.week); grid?.goNow(animated: false) }
     }
     func page(_ by: Int) {
         if view == .month {
@@ -408,29 +409,18 @@ final class AppModel {
     func toggleTasks() { slide { tasksShown.toggle() } }
     func toggleSidebar() { slide { sidebarPeek = false; sidebarShown.toggle() } }
 
-    /// What the panels take from the calendar's width.
-    private var taken: CGFloat { (panelShown ? panelWidth : Theme.gap) + (sidebarShown ? Theme.sidebar : Theme.gap) }
-    @ObservationIgnored private var slides = 0
-
-    /// Every change to the panels goes through here, so the calendar can move with them instead of redrawing.
-    func slide(_ change: () -> Void, then: @escaping () -> Void = {}) {
-        let before = taken
-        slides += 1
-        let mine = slides
-        withAnimation(.smooth(duration: 0.28), completionCriteria: .logicallyComplete, change) { [weak self] in
-            guard let self else { return }
-            then()
-            if mine == slides { grid?.didSlide() }
-        }
-        if taken != before { grid?.willSlide(by: before - taken) }
-    }
+    /// The parts themselves are moved by the stage; this is for what changes inside them.
+    func slide(_ change: () -> Void) { withAnimation(.smooth(duration: 0.28), change) }
 
     // The panel's edge: 240 to 480, resting at 344, closing when it's pulled well past the narrowest.
     func resizePanel(_ raw: CGFloat) { panelWidth = abs(raw - 344) < 9 ? 344 : min(480, max(240, raw)) }
     func resetPanel() { slide { panelWidth = 344 } }
     func shutPanel(back width: CGFloat) {
         grid?.didResize()
-        slide({ detail = nil; draft = nil; tasksShown = false }, then: { [weak self] in self?.panelWidth = width })
+        // An event being typed is kept, the same as when you click away.
+        if draft != nil || detail != nil { finishEditing() }
+        slide { tasksShown = false }
+        panelWidth = width
     }
 
     func present(from point: UnitPoint = .center) {
