@@ -218,14 +218,14 @@ final class AppModel {
         if let block, block.id == detail?.id { return }
         finishEditing()
         guard question == nil else { return }
-        withAnimation(.snappy(duration: 0.2)) { detail = block; draft = block?.event?.details }
+        slide { detail = block; draft = block?.event?.details }
     }
 
     func startEvent(day: Int, from: Int, to: Int) {
         finishEditing()
         guard question == nil else { return }
         guard access == .allowed, let calendar = defaultCalendar else { problem = "Orchid needs a calendar it can add to. Check Settings, then Calendars."; return }
-        withAnimation(.snappy(duration: 0.2)) {
+        slide {
             detail = nil
             draft = EventDraft(calendarID: calendar, start: Day.moment(day, from), end: Day.moment(day, to))
         }
@@ -242,7 +242,7 @@ final class AppModel {
 
     func closePanel() {
         let wasNew = draft?.isNew == true
-        withAnimation(.snappy(duration: 0.2)) { detail = nil; draft = nil }
+        slide { detail = nil; draft = nil }
         if wasNew { revision += 1 }
     }
 
@@ -405,8 +405,33 @@ final class AppModel {
         if v == .month { month = selected }
         view = v
     }
-    func toggleTasks() { withAnimation(.snappy(duration: 0.22)) { tasksShown.toggle() } }
-    func toggleSidebar() { withAnimation(.snappy(duration: 0.18)) { sidebarPeek = false; sidebarShown.toggle() } }
+    func toggleTasks() { slide { tasksShown.toggle() } }
+    func toggleSidebar() { slide { sidebarPeek = false; sidebarShown.toggle() } }
+
+    /// What the panels take from the calendar's width.
+    private var taken: CGFloat { (panelShown ? panelWidth : Theme.gap) + (sidebarShown ? Theme.sidebar : Theme.gap) }
+    @ObservationIgnored private var slides = 0
+
+    /// Every change to the panels goes through here, so the calendar can move with them instead of redrawing.
+    func slide(_ change: () -> Void, then: @escaping () -> Void = {}) {
+        let before = taken
+        slides += 1
+        let mine = slides
+        withAnimation(.smooth(duration: 0.28), completionCriteria: .logicallyComplete, change) { [weak self] in
+            guard let self else { return }
+            then()
+            if mine == slides { grid?.didSlide() }
+        }
+        if taken != before { grid?.willSlide(by: before - taken) }
+    }
+
+    // The panel's edge: 240 to 480, resting at 344, closing when it's pulled well past the narrowest.
+    func resizePanel(_ raw: CGFloat) { panelWidth = abs(raw - 344) < 9 ? 344 : min(480, max(240, raw)) }
+    func resetPanel() { slide { panelWidth = 344 } }
+    func shutPanel(back width: CGFloat) {
+        grid?.didResize()
+        slide({ detail = nil; draft = nil; tasksShown = false }, then: { [weak self] in self?.panelWidth = width })
+    }
 
     func present(from point: UnitPoint = .center) {
         guard !presenting else { return }

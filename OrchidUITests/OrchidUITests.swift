@@ -67,6 +67,23 @@ final class OrchidUITests: XCTestCase {
         app.typeKey(" ", modifierFlags: []); sleep(1); shot("10-back")
     }
 
+    func test5ResizeAndBubble() {
+        let edge = app.descendants(matching: .any)["Resize the panel"].firstMatch
+        XCTAssertTrue(edge.exists)
+        let was = edge.frame.midX, grab = edge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        grab.press(forDuration: 0.1, thenDragTo: grab.withOffset(CGVector(dx: -90, dy: 0))); sleep(1)
+        XCTAssertEqual(edge.frame.midX, was - 90, accuracy: 12, "the panel follows its edge")
+        shot("16-wider")
+        edge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).doubleTap(); sleep(1)
+        XCTAssertEqual(edge.frame.midX, was, accuracy: 4, "double-click gives the normal width")
+        app.typeKey("s", modifierFlags: []); sleep(1); shot("17-closed")
+        app.typeKey("s", modifierFlags: []); sleep(1)
+        XCTAssertEqual(edge.frame.midX, was, accuracy: 4)
+        app.typeKey("t", modifierFlags: []); sleep(1)
+        at(0.20, 0.45).hover()
+        for y in stride(from: 0.30, to: 0.50, by: 0.01) { at(0.20, y).hover(); if y > 0.33 && y < 0.38 { shot("18-line-\(Int(y * 100))") } }
+    }
+
     /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.
     func test4Google() {
         launch(["-fakeGoogle", "YES", "-defaultCalendar", "google|me@example.com|me@example.com"])
@@ -87,7 +104,7 @@ final class OrchidUITests: XCTestCase {
         XCTAssertTrue(place.waitForExistence(timeout: 5)); shot("12-place")
         place.click(); sleep(1)
         app.buttons["Add event"].click()
-        let send = app.buttons["Send email"]
+        let send = app.buttons["Send email"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5)); shot("13-ask")
         send.click(); sleep(2)
         XCTAssertTrue(block("Coffee").exists); shot("14-google")
@@ -96,7 +113,7 @@ final class OrchidUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: []); sleep(1)
         block("Team sync").click(); sleep(1)
         app.buttons["Delete (⌫)"].firstMatch.exists ? app.buttons["Delete (⌫)"].firstMatch.click() : app.buttons["Delete"].firstMatch.click()
-        let later = app.buttons["This and later ones"]
+        let later = app.buttons["This and later ones"].firstMatch
         XCTAssertTrue(later.waitForExistence(timeout: 5)); later.click(); sleep(2)
         XCTAssertFalse(block("Team sync").exists)
     }

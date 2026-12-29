@@ -22,6 +22,19 @@ final class DayColumn: FlippedView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The width this was last drawn at. In between, the picture is stretched.
+    private(set) var drawnWidth: CGFloat = 0
+    struct Look: Equatable { var blocks: [Block], today, past, picked, big: Bool, sleep: SleepTimes? }
+    var look: Look { Look(blocks: blocks, today: today, past: past, picked: picked, big: big, sleep: sleep) }
+
+    /// Draws as if this wide, and keeps the size it has.
+    func draw(at w: CGFloat) {
+        let was = frame.size
+        setFrameSize(NSSize(width: w, height: was.height))
+        needsDisplay = true; displayIfNeeded()
+        setFrameSize(was)
+    }
+
     func rect(_ b: Block) -> NSRect {
         let top = GridMetrics.y(b.start), h = max(19, GridMetrics.y(min(b.end, GridMetrics.end)) - top - 2)
         let w = bounds.width
@@ -66,6 +79,9 @@ final class DayColumn: FlippedView {
 
     override func draw(_ dirty: NSRect) {
         let w = bounds.width
+        drawnWidth = w
+        // Only a sliver near the right edge stretches, so words and corners keep their shape.
+        if w > 60 { layer?.contentsCenter = CGRect(x: (w - 41) / w, y: 0, width: 2 / w, height: 1) }
         if today { Theme.sky.withAlphaComponent(0.06).setFill(); bounds.fill() }
         else if past { NSColor.black.withAlphaComponent(0.12).setFill(); bounds.fill() }
         if picked { Theme.sky.withAlphaComponent(0.05).setFill(); bounds.fill() }
@@ -234,15 +250,55 @@ final class NowPill: FlippedView {
     }
 }
 
-/// The current time. Clicking it opens Present.
+/// The current time. It wakes up under the mouse, and clicking it opens Present.
 final class NowLine: FlippedView {
-    var lit = false { didSet { if lit != oldValue { needsDisplay = true } } }
-    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true; layerContentsRedrawPolicy = .duringViewResize }
+    private let line = CALayer(), dot = CALayer(), glow = CALayer(), bubble = CALayer(), words = CATextLayer()
+    var lit = false { didSet { if lit != oldValue { wake() } } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        for l in [glow, line, dot, bubble] { l.backgroundColor = Theme.pink.cgColor; layer?.addSublayer(l) }
+        dot.cornerRadius = 4
+        glow.opacity = 0
+        glow.shadowColor = Theme.pink.cgColor; glow.shadowOpacity = 0.75; glow.shadowRadius = 8; glow.shadowOffset = .zero
+        bubble.cornerRadius = 10; bubble.opacity = 0
+        bubble.transform = CATransform3DMakeScale(0.8, 0.8, 1)
+        words.string = NSAttributedString(string: "Present · Space", attributes: [.font: Theme.font(12, .bold), .foregroundColor: NSColor(hex: "#2a0412")])
+        words.alignmentMode = .center
+        bubble.addSublayer(words)
+    }
     required init?(coder: NSCoder) { fatalError() }
-    override func draw(_ dirty: NSRect) {
-        Theme.pink.setFill()
-        NSRect(x: 0, y: lit ? 6 : 7, width: bounds.width, height: lit ? 4 : 2).fill()
-        NSBezierPath(ovalIn: NSRect(x: 0, y: 4, width: 8, height: 8)).fill()
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); words.contentsScale = window?.backingScaleFactor ?? 2 }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        let w = bounds.width, size = (words.string as! NSAttributedString).size()
+        for l in [line, glow] { l.bounds = CGRect(x: 0, y: 0, width: w, height: 2); l.position = CGPoint(x: w / 2, y: 8) }
+        dot.frame = CGRect(x: 0, y: 4, width: 8, height: 8)
+        let b = CGSize(width: min(w - 12, ceil(size.width) + 18), height: 20)
+        bubble.bounds = CGRect(origin: .zero, size: b)
+        bubble.position = CGPoint(x: w - 6 - b.width / 2, y: 8)
+        words.frame = CGRect(x: 0, y: (20 - size.height) / 2, width: b.width, height: size.height)
+        CATransaction.commit()
+    }
+    override func setFrameSize(_ s: NSSize) { let changed = s != frame.size; super.setFrameSize(s); if changed { needsLayout = true } }
+
+    private func wake() {
+        func go(_ l: CALayer, _ key: String, _ to: Any, _ length: CFTimeInterval) {
+            let a = CABasicAnimation(keyPath: key)
+            a.fromValue = l.presentation()?.value(forKeyPath: key) ?? l.value(forKeyPath: key)
+            a.toValue = to; a.duration = length
+            a.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.2, 1)
+            CATransaction.begin(); CATransaction.setDisableActions(true); l.setValue(to, forKeyPath: key); CATransaction.commit()
+            l.add(a, forKey: key)
+        }
+        go(line, "transform.scale.y", lit ? 2.5 : 1, 0.22)
+        go(glow, "opacity", lit ? 1 : 0, 0.16)
+        go(bubble, "opacity", lit ? 1 : 0, 0.16)
+        go(bubble, "transform.scale", lit ? 1 : 0.8, 0.22)
     }
 }
 
@@ -252,11 +308,17 @@ final class DayHeader: NSView {
     private let glass = NSGlassEffectView()
     private let content: DayHeaderText
     private var target = NSRect.zero
+    let allDay: [CalendarEvent]
+    /// How far down it is, on its way to `goal`.
+    private(set) var lift: CGFloat = 0
+    private var goal: CGFloat?
+    private var speed: CGFloat = 0
 
     override var isFlipped: Bool { true }
 
     init(day: Int, allDay: [CalendarEvent]) {
         self.day = day
+        self.allDay = allDay
         content = DayHeaderText(day: day, allDay: allDay)
         super.init(frame: .zero)
         glass.cornerRadius = 16
@@ -269,6 +331,20 @@ final class DayHeader: NSView {
 
     func set(today: Bool, picked: Bool, big: Bool) { content.set(today: today, picked: picked, big: big) }
     func fit(maxWidth: CGFloat) -> NSSize { content.fit(maxWidth: maxWidth) }
+    /// Says where to go. True while it isn't there yet.
+    func fall(to y: CGFloat) -> Bool {
+        if goal == nil || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { lift = y; speed = 0 }
+        goal = y
+        return lift != y
+    }
+    func step(_ dt: CGFloat) -> Bool {
+        guard let goal, lift != goal else { return false }
+        speed += (400 * (goal - lift) - 36 * speed) * dt
+        lift += speed * dt
+        if abs(goal - lift) < 0.2, abs(speed) < 4 { lift = goal; speed = 0 }
+        frame.origin.y = 8 + lift; target.origin.y = frame.origin.y
+        return lift != goal
+    }
     func place(_ r: NSRect) {
         guard r != target else { return }
         let resized = r.size != target.size
@@ -286,8 +362,9 @@ final class DayHeaderText: FlippedView {
 
     func set(today: Bool, picked: Bool, big: Bool) {
         guard today != self.today || picked != self.picked || big != self.big else { return }
-        self.today = today; self.picked = picked; self.big = big; needsDisplay = true
+        self.today = today; self.picked = picked; self.big = big; measured = nil; needsDisplay = true
     }
+    private var measured: (max: CGFloat, size: NSSize)?
 
     private static let names: DateFormatter = { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEE"); return f }()
     private static let long: DateFormatter = { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEEE"); return f }()
@@ -309,6 +386,12 @@ final class DayHeaderText: FlippedView {
     }
 
     func fit(maxWidth: CGFloat) -> NSSize {
+        if let m = measured, m.max == maxWidth || (m.size.width < maxWidth && m.size.width < m.max) { return m.size }
+        let size = measure(maxWidth)
+        measured = (maxWidth, size)
+        return size
+    }
+    private func measure(_ maxWidth: CGFloat) -> NSSize {
         let row = name.size().width + 6 + numberText.size().width + 12 + (monthText.map { $0.size().width + 6 } ?? 0)
         let widest = max(row, chips.map { $0.size().width }.max() ?? 0)
         return NSSize(width: min(maxWidth, ceil(widest) + 24).rounded(), height: (big ? 36 : 32) + CGFloat(chips.count) * 15 + (chips.isEmpty ? 0 : 4))

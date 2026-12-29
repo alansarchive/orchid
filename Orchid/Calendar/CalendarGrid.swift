@@ -46,6 +46,15 @@ final class CalendarGrid: NSView {
     private var animLength: CFTimeInterval = 0.26
     private var weekFirst: Int?
 
+    /// A side panel sliding: the columns go from one width to another as the space changes, stretched rather than redrawn.
+    private struct Slide { var area: (from: CGFloat, to: CGFloat); var w: (from: CGFloat, to: CGFloat); var x: (from: CGFloat, to: CGFloat); var day: CGFloat; var days: Int }
+    private var slide: Slide?
+    private var resizing = false
+    /// While anything changes width nothing is redrawn; the columns are drawn again, sharp, when it's done.
+    private var moving: Bool { slide != nil || resizing || (link != nil && animFrom.w != animTo.w) }
+    private var pillLink: CADisplayLink?
+    private var pillTime: CFTimeInterval = 0
+
     override var isFlipped: Bool { true }
 
     init(model: AppModel) {
@@ -53,6 +62,8 @@ final class CalendarGrid: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
+        layer?.cornerRadius = Theme.radius
+        layer?.cornerCurve = .continuous
 
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = false
@@ -87,7 +98,7 @@ final class CalendarGrid: NSView {
     private var offset: NSPoint { scroll.contentView.bounds.origin }
 
     /// As many days as stay readable, down to two.
-    private func daysThatFit() -> Int { area >= 840 ? 7 : area >= 450 ? 3 : area >= 240 ? 2 : 1 }
+    private func daysThatFit(_ given: CGFloat? = nil) -> Int { let area = given ?? area; return area >= 840 ? 7 : area >= 450 ? 3 : area >= 240 ? 2 : 1 }
 
     override func layout() {
         super.layout()
@@ -96,6 +107,18 @@ final class CalendarGrid: NSView {
         axisClip.frame = NSRect(x: 0, y: 0, width: GridMetrics.axis, height: bounds.height)
         axis.frame.size = NSSize(width: GridMetrics.axis, height: GridMetrics.height)
         headerBox.frame = NSRect(x: GridMetrics.axis, y: 0, width: area, height: bounds.height)
+        if let s = slide {
+            let p = s.area.to == s.area.from ? 1 : min(1, max(0, (area - s.area.from) / (s.area.to - s.area.from)))
+            let w = s.w.from + (s.w.to - s.w.from) * p
+            let from = s.day * s.w.from - s.x.from, to = s.day * s.w.to - s.x.to
+            setWidth(w, x: s.day * w - (from + (to - from) * p), y: offset.y)
+            return
+        }
+        if resizing {
+            let first = offset.x / max(1, colW), w = area / CGFloat(model.dayOpen ? 1 : shownDays)
+            setWidth(w, x: first * w, y: offset.y)
+            return
+        }
         if link != nil { finishAnimation() }
 
         let was = shownDays
@@ -112,6 +135,50 @@ final class CalendarGrid: NSView {
             ready = true
             goNow(animated: false)
         }
+    }
+
+    /// Called as a side panel starts to slide, with how much wider or narrower the calendar ends up.
+    func willSlide(by change: CGFloat) {
+        guard ready, colW > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        if link != nil { finishAnimation() }
+        let end = max(1, area + change), first = offset.x / colW
+        if model.dayOpen {
+            slide = Slide(area: (area, end), w: (colW, end), x: (offset.x, CGFloat(selected) * end), day: CGFloat(selected), days: shownDays)
+        } else {
+            let days = daysThatFit(end), w = (end / CGFloat(days)).rounded(.down), was = shownDays
+            var day = first
+            if days != was { shownDays = days; day = CGFloat(anchorDay(first: Int(first.rounded()), was: was)); shownDays = was }
+            slide = Slide(area: (area, end), w: (colW, w), x: (offset.x, day * w), day: day, days: days)
+        }
+        if let s = slide, s.w.to < colW { presharpen(s.w.to) }
+    }
+    func didSlide() {
+        guard let s = slide else { return }
+        slide = nil
+        shownDays = s.days
+        needsLayout = true; layoutSubtreeIfNeeded()
+        sharpen()
+    }
+
+    /// The tasks panel's edge being dragged.
+    func willResize() { if link != nil { finishAnimation() }; slide = nil; resizing = true }
+    func didResize() {
+        resizing = false
+        let days = daysThatFit()
+        if !model.dayOpen, days != shownDays {
+            let was = shownDays, first = Int((offset.x / colW).rounded())
+            shownDays = days
+            let w = (area / CGFloat(days)).rounded(.down)
+            animate(width: w, x: CGFloat(anchorDay(first: first, was: was)) * w, y: offset.y, length: 0.22)
+        } else { needsLayout = true; layoutSubtreeIfNeeded(); sharpen() }
+    }
+
+    private func sharpen() { for c in columns.values where c.drawnWidth != c.bounds.width { c.needsDisplay = true } }
+    /// Draws the columns at the narrower width they're heading for, so they only ever stretch and never squeeze.
+    private func presharpen(_ w: CGFloat) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for c in columns.values where c.visibleRect.width > 0 { c.draw(at: w) }
+        CATransaction.commit()
     }
 
     /// When the number of days changes, stay on today, or on the day that was selected.
@@ -143,9 +210,10 @@ final class CalendarGrid: NSView {
     private func place(_ column: DayColumn, _ index: Int) {
         let frame = NSRect(x: CGFloat(index) * colW, y: 0, width: colW, height: GridMetrics.height)
         if column.frame != frame {
-            let resized = column.frame.width != frame.width
             column.frame = frame
-            if resized { column.needsDisplay = true }
+            if !moving, column.drawnWidth != colW { column.needsDisplay = true }
+            // Dragged much narrower than it was drawn, so it's drawn again before it looks squeezed.
+            else if resizing, column.drawnWidth > colW * 1.08 { column.needsDisplay = true }
         }
     }
 
@@ -184,13 +252,14 @@ final class CalendarGrid: NSView {
     }
 
     private func fill(_ c: DayColumn) {
+        let before = c.look
+        defer { if c.look != before || c.drawnWidth == 0 { c.needsDisplay = true } }
         c.today = c.day == model.today
         c.past = c.day < model.today
         c.picked = !model.dayOpen && c.day == selected
         c.big = model.dayOpen
         c.blocks = model.blocks(c.day)
         c.sleep = model.data.sleep.count == 7 ? model.data.sleep[Day.weekday(c.day)] : nil
-        c.needsDisplay = true
     }
 
     func update(revision: Int, selected: Int, toolbarWidth: CGFloat) {
@@ -200,8 +269,7 @@ final class CalendarGrid: NSView {
         self.revision = revision; self.selected = selected; self.toolbarWidth = toolbarWidth
         if dataChanged {
             columns.values.forEach(fill)
-            headers.values.forEach { $0.removeFromSuperview() }
-            headers = [:]
+            for (i, h) in headers where h.allDay != model.allDay(i) { h.removeFromSuperview(); headers[i] = nil }
         } else if picked {
             for i in [old, selected] { if let c = columns[i] { c.picked = !model.dayOpen && i == selected; c.needsDisplay = true } }
         }
@@ -211,7 +279,9 @@ final class CalendarGrid: NSView {
     // MARK: Day pills
 
     private func layoutHeaders(first: Int, last: Int) {
-        let live = max(0, first)...min(Day.count - 1, max(first, last - 1))
+        // Two more on each side, so none has to be made in the middle of a swipe.
+        let live = max(0, first - 2)...min(Day.count - 1, last + 2)
+        var restless = false
         for i in Array(headers.keys) where !live.contains(i) { headers.removeValue(forKey: i)?.removeFromSuperview() }
         for i in live {
             let pill: DayHeader
@@ -225,8 +295,25 @@ final class CalendarGrid: NSView {
             let x = CGFloat(i) * colW - offset.x + 6
             // Days under the floating toolbar step down below it.
             let under = x + size.width > area - toolbarWidth - 20
-            pill.place(NSRect(x: x, y: under ? 58 : 8, width: size.width, height: size.height))
+            if pill.fall(to: under ? 50 : 0) { restless = true }
+            pill.place(NSRect(x: x, y: 8 + pill.lift, width: size.width, height: size.height))
         }
+        if restless, pillLink == nil {
+            pillTime = CACurrentMediaTime()
+            pillLink = displayLink(target: self, selector: #selector(settlePills))
+            pillLink?.add(to: .main, forMode: .common)
+        }
+    }
+
+    /// Pills glide down under the toolbar and back up beside it, however fast the days go by.
+    @objc private func settlePills(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime(), dt = CGFloat(min(1.0 / 30, now - pillTime))
+        pillTime = now
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        var restless = false
+        for pill in headers.values { if pill.step(dt) { restless = true } }
+        CATransaction.commit()
+        if !restless { pillLink?.invalidate(); pillLink = nil }
     }
 
     func headerClicked(_ day: Int) { if model.dayOpen { model.closeDay() } else { model.openDay(day) } }
@@ -270,7 +357,9 @@ final class CalendarGrid: NSView {
     // MARK: Mouse
 
     func moved(_ p: NSPoint) {
-        guard colW > 0 else { return }
+        guard colW > 0, !moving else { return }
+        // The last few points belong to the edge of the tasks panel.
+        if model.panelShown, p.x - offset.x > area - 8 { left(); return }
         let day = Int(p.x / colW)
         nowLine.lit = overNowLine(p)
         let block = nowLine.lit ? nil : columns[day]?.block(at: NSPoint(x: p.x - CGFloat(day) * colW, y: p.y))
@@ -406,6 +495,7 @@ final class CalendarGrid: NSView {
         weekFirst = Int((offset.x / colW).rounded())
         selected = model.selected
         columns.values.forEach(fill)
+        columns.values.forEach { $0.displayIfNeeded() }
         animate(width: area, x: CGFloat(selected) * area, y: offset.y, length: 0.28)
     }
 
@@ -417,6 +507,7 @@ final class CalendarGrid: NSView {
         var first = weekFirst ?? Day.monday(selected)
         if !(first..<(first + shownDays)).contains(selected) { first = shownDays == 7 ? Day.monday(selected) : selected }
         columns.values.forEach(fill)
+        presharpen(w)
         animate(width: w, x: CGFloat(first) * w, y: offset.y, length: 0.24)
     }
 
@@ -438,7 +529,7 @@ final class CalendarGrid: NSView {
     @objc private func step(_ link: CADisplayLink) {
         let t = min(1, (CACurrentMediaTime() - animStart) / animLength)
         if t >= 1 { finishAnimation(); return }
-        let e = CGFloat(1 - pow(1 - t, 3))
+        let e = CGFloat(animFrom.w == animTo.w ? 1 - pow(1 - t, 3) : t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2)
         let w = animFrom.w + (animTo.w - animFrom.w) * e
         // While a day opens, follow its left edge on screen, so it grows out of its own column.
         let x: CGFloat
@@ -453,6 +544,7 @@ final class CalendarGrid: NSView {
     private func finishAnimation() {
         link?.invalidate(); link = nil
         setWidth(animTo.w, x: animTo.x, y: animTo.y)
+        sharpen()
     }
 }
 

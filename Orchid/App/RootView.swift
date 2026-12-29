@@ -8,12 +8,12 @@ struct RootView: View {
         ZStack(alignment: .topLeading) {
             WindowGlass().ignoresSafeArea()
             HStack(spacing: 0) {
-                if model.sidebarShown { Sidebar(model: model).transition(.move(edge: .leading)) }
+                Sidebar(model: model).frame(width: model.sidebarShown ? Theme.sidebar : 0, alignment: .trailing).clipped().allowsHitTesting(model.sidebarShown).accessibilityHidden(!model.sidebarShown)
                 CalendarCard(model: model)
                     .padding(.vertical, Theme.gap)
                     .padding(.leading, model.sidebarShown ? 0 : Theme.gap)
                     .padding(.trailing, model.panelShown ? 0 : Theme.gap)
-                if model.panelShown { RightPanel(model: model).transition(.move(edge: .trailing)) }
+                RightPanel(model: model)
             }
             if !model.sidebarShown { SidebarEdge(model: model) }
             if model.helpShown { HelpCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
@@ -49,7 +49,7 @@ struct CalendarCard: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color(nsColor: Theme.window)
+            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Color(nsColor: Theme.window)).shadow(color: .black.opacity(0.3), radius: 15, y: 6)
             CalendarGridView(model: model, revision: model.revision, selected: model.selected, toolbarWidth: model.toolbarWidth)
                 .opacity(model.view == .week ? 1 : 0)
                 .allowsHitTesting(model.view == .week)
@@ -60,21 +60,22 @@ struct CalendarCard: View {
             if model.dayOpen { DayLine(model: model).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(14) }
             if model.access == .denied { AccessNote().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
-        .clipShape(.rect(cornerRadius: Theme.radius))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Color.sky.opacity(0.13)))
-        .shadow(color: .black.opacity(0.3), radius: 15, y: 6)
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.sky.opacity(0.13)).allowsHitTesting(false))
     }
 }
 
 struct Toolbar: View {
     let model: AppModel
 
+    // Made once: they're slow to set up, and this is read with every day that goes by.
+    private static func formatter(_ t: String) -> DateFormatter { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate(t); return f }
+    private static let months = formatter("MMMM yyyy"), days = formatter("MMMM d yyyy")
+    private static let spans: DateIntervalFormatter = { let i = DateIntervalFormatter(); i.dateTemplate = "MMM d"; return i }()
+
     private var title: String {
-        let f = DateFormatter()
-        if model.view == .month { f.setLocalizedDateFormatFromTemplate("MMMM yyyy"); return f.string(from: Day.date(model.month)) }
-        if model.dayOpen { f.setLocalizedDateFormatFromTemplate("MMMM d yyyy"); return f.string(from: Day.date(model.selected)) }
-        let i = DateIntervalFormatter(); i.dateTemplate = "MMM d"
-        return i.string(from: Day.date(model.visible.lowerBound), to: Day.date(model.visible.upperBound))
+        if model.view == .month { return Self.months.string(from: Day.date(model.month)) }
+        if model.dayOpen { return Self.days.string(from: Day.date(model.selected)) }
+        return Self.spans.string(from: Day.date(model.visible.lowerBound), to: Day.date(model.visible.upperBound))
     }
 
     var body: some View {
