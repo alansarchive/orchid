@@ -22,7 +22,7 @@ enum CalendarAccess { case waiting, allowed, denied }
 
 /// The calendars in the Mac's Calendar accounts (iCloud, Google, Exchange).
 /// macOS doesn't let apps add guests to these, so guests are shown but can't be changed here.
-final class MacCalendarSource: CalendarSource {
+final class MacCalendarSource: CalendarSource, @unchecked Sendable {
     var onChange: (() -> Void)?
     private let store = EKEventStore()
     private let queue = DispatchQueue(label: "orchid.calendars", qos: .userInitiated)
@@ -140,7 +140,7 @@ final class MacCalendarSource: CalendarSource {
 
     private func run<T>(_ work: @escaping (EKEventStore) -> T) async -> T {
         await withCheckedContinuation { done in
-            queue.async { [store] in done.resume(returning: work(store)) }
+            queue.async { [self] in done.resume(returning: work(store)) }
         }
     }
 

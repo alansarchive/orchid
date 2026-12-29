@@ -45,7 +45,9 @@ final class DayColumn: FlippedView {
     enum Edge { case top, bottom }
 
     // Each block is its own element for VoiceOver, and for the UI tests.
-    override func isAccessibilityElement() -> Bool { false }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override func accessibilityLabel() -> String? { Day.date(day).formatted(date: .complete, time: .omitted) }
     override func accessibilityChildren() -> [Any]? {
         blocks.map { b in
             let r = rect(b)

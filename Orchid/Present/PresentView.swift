@@ -30,7 +30,7 @@ struct PresentView: View {
                     LinearGradient(colors: [Color(hex: "#030c08").opacity(0.6), .clear], startPoint: .bottom, endPoint: UnitPoint(x: 0.5, y: 0.68))
                     words(pair.now, size: geo.size).offset(y: tasksOpen ? -geo.size.height * 0.15 : -geo.size.height * 0.03)
                     lower(pair).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 26)
-                    Button("Leave") { close() }.buttonStyle(.glass).controlSize(.large).focusable(false)
+                    Button("Leave") { close() }.buttonStyle(.glass).tint(.white).controlSize(.large).focusable(false)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(16).opacity(resting ? 0 : 1)
                 }
                 .opacity(shown ? 1 : 0)
@@ -96,7 +96,7 @@ struct PresentView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let next = pair.next { Text(pair.now == nil ? "\(next.title) at \(Clock.short(next.start))" : "Up next: \(next.title) at \(Clock.short(next.start))").font(Theme.text(15)).opacity(0.85).shadow(radius: 8) }
-            Button(tasksOpen ? "Hide tasks" : "Tasks") { toggleTasks() }.buttonStyle(.glass).controlSize(.large).focusable(false)
+            Button(tasksOpen ? "Hide tasks" : "Tasks") { toggleTasks() }.buttonStyle(.glass).tint(.white).controlSize(.large).focusable(false)
         }
         .opacity(resting ? 0 : 1)
         .animation(.easeInOut(duration: resting ? 2.2 : 0.35), value: resting)

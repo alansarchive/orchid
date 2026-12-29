@@ -55,7 +55,9 @@ struct EventEditor: View {
             VStack(alignment: .leading, spacing: 10) {
                 Toggle("All day", isOn: bind(\.allDay))
                 DatePicker("Starts", selection: start, displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
+                    .environment(\.locale, Locale(identifier: "en_US@hours=h23"))
                 DatePicker("Ends", selection: bind(\.end), in: draft.start..., displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
+                    .environment(\.locale, Locale(identifier: "en_US@hours=h23"))
                 Picker("Repeats", selection: bind(\.repeats)) {
                     ForEach(Repeat.allCases.filter { $0 != .custom || draft.repeats == .custom }, id: \.self) { Text($0.rawValue).tag($0) }
                 }
