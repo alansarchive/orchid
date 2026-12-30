@@ -247,7 +247,7 @@ final class StageView: FlippedView {
 
         put(back, c); put(rim, c)
         // Only what's on screen has to follow along. A week that's out of sight catches up a moment later, when nothing moves.
-        if (month.isHidden && !week.isHidden) || !ready { put(week, c) }
+        if (month.isHidden && !week.isHidden && !(model.place != .now && ProcessInfo.processInfo.arguments.contains("-away"))) || !ready { put(week, c) }
         else if link == nil, week.frame != c { catchUp() }
         put(veil, c); put(dayCard, c)
         if !dayCard.isHidden { put(day, dayCard.bounds) }
