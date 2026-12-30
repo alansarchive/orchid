@@ -253,6 +253,12 @@ final class DayColumn: FlippedView {
         return spoken
     }
 
+    /// Join lies on top of its event, so it answers first.
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        _ = accessibilityChildren()
+        return spoken.last { $0.accessibilityFrame().contains(point) } ?? super.accessibilityHitTest(point)
+    }
+
     // The rooster and owl live in small views of their own, over the drawing, so they can move.
     private var marks: [SleepMark] = []
     private func placeMarks() {
