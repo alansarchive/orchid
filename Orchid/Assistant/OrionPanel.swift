@@ -40,7 +40,7 @@ struct OrionPanel: View {
         }
         .padding(.vertical, Theme.gap)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onExitCommand { model.closeChat() }
+        .onChange(of: typing) { orion.typing = typing }
         .onChange(of: orion.focus, initial: true) {
             // Its field may only just be there.
             Task { for wait in [30, 250] { try? await Task.sleep(for: .milliseconds(wait)); if model.chatShown { typing = true } } }

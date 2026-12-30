@@ -110,10 +110,15 @@ final class OrchidUITests: XCTestCase {
         app.typeText("fail"); app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'signed in to Claude' OR label CONTAINS 'signed in to Claude'")).firstMatch.waitForExistence(timeout: 10)); shot("32-not-signed-in")
         app.typeKey(.escape, modifierFlags: []); sleep(1); shot("33-chat-closed")
-        app.typeKey("1", modifierFlags: []); app.typeKey("c", modifierFlags: []); sleep(1); shot("34-chat-on-back")
-        app.typeKey(.escape, modifierFlags: []); app.typeKey("2", modifierFlags: []); sleep(1)
-        window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2)).press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 720, dy: 640))); sleep(1)
-        app.typeKey("c", modifierFlags: []); sleep(1); shot("35-chat-narrow")
+        XCTAssertFalse(field.exists && field.isHittable, "Esc closes the chat")
+        // Wide, with the tasks away: the calendar makes room for it.
+        app.typeKey("s", modifierFlags: [])
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        corner.press(forDuration: 0.1, thenDragTo: corner.withOffset(CGVector(dx: 300, dy: 0))); sleep(1)
+        app.typeKey("c", modifierFlags: []); usleep(150_000); shot("34-wide-opening"); sleep(1); shot("34-wide")
+        app.typeKey(.escape, modifierFlags: []); sleep(1); app.typeKey("1", modifierFlags: []); app.typeKey("c", modifierFlags: []); sleep(1); shot("35-on-back")
+        app.typeKey(.escape, modifierFlags: []); sleep(1); app.typeKey("2", modifierFlags: []); app.typeKey("s", modifierFlags: .command); sleep(1); shot("36-no-sidebar")
+        app.typeKey("c", modifierFlags: []); sleep(1); shot("36-chat-brings-sidebar")
     }
 
     func test3Present() {

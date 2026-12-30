@@ -24,6 +24,8 @@ final class Orion {
     var typed = ""
     /// Goes up when the field should take the keyboard.
     var focus = 0
+    /// Its field has the keyboard.
+    @ObservationIgnored var typing = false
 
     @ObservationIgnored private var runner: OrionRunner?
     @ObservationIgnored private var store: Store?

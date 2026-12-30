@@ -681,7 +681,11 @@ final class AppModel {
             close(); return true
         }
         guard NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true else { return false }
-        if NSApp.keyWindow?.firstResponder is NSText { return false }
+        if NSApp.keyWindow?.firstResponder is NSText {
+            // Esc leaves the chat, also while you're typing in it.
+            if event.keyCode == 53, chatShown, orion.typing { closeChat(); return true }
+            return false
+        }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if presenting { return PresentKeys.handle?(event) ?? false }
