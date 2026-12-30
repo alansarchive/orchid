@@ -14,7 +14,7 @@ series = {"id": "sync", "summary": "Team sync", "start": {"dateTime": iso(first)
 PEOPLE = [("Jordan Lee", "jordan@example.com"), ("Jo Park", "jo.park@example.com"), ("Sam Rivera", "sam@example.com")]
 
 TASKS = [{"id": f"0000000{i}-0000-4000-8000-000000000000", "markdown": t, "taskInfo": {"state": "todo", **x}, "location": {"type": "document", "documentId": "d1", "title": "School"}} for i, (t, x) in enumerate([
-    ("Read [chapter 4](https://example.com) - 45 min", {"scheduleDate": (datetime.now() - timedelta(hours=4)).strftime("%Y-%m-%d")}), ("Send the **draft**", {"deadlineDate": "2030-01-05"})])]
+    ("Read [chapter 4](https://example.com) - 45 min", {"scheduleDate": (datetime.now() - timedelta(hours=4)).strftime("%Y-%m-%d")}), ("Send the **draft**", {"deadlineDate": "2030-01-05"}), ("**Call the bank - 20 min**", {}), ("Run 5-10 min", {})])]
 
 def shown():
     out = [e for e in events.values() if "recurrence" not in e]

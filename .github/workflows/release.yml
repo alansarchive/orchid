@@ -1,0 +1,25 @@
+# Puts a version where Orchid looks for updates. Runs only when a version that passed the checks is pushed to `release`.
+name: Release
+on:
+  push:
+    branches: [release]
+concurrency: { group: release }
+permissions: { contents: write }
+jobs:
+  beta:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eo pipefail
+          B=$(date -u +%Y%m%d%H%M)
+          xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 CURRENT_PROJECT_VERSION=$B build > /tmp/log.txt 2>&1 || { grep -E "error:" /tmp/log.txt; exit 1; }
+          APP="build/Build/Products/Beta/Orchid Beta.app"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")" = "$B" ]
+          mkdir /tmp/out && ditto -c -k --keepParent "$APP" /tmp/out/Orchid.zip
+          python3 -c "import json,sys; json.dump({'build': int(sys.argv[1]), 'notes': [l.strip() for l in open('NEWS.txt') if l.strip()]}, open('/tmp/out/version.json','w'))" $B
+          cd /tmp/out && git init -q -b updates && git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Orchid Beta $B, from ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" updates
+          ls -la /tmp/out

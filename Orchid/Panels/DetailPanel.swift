@@ -102,14 +102,17 @@ struct EventEditor: View {
     private func moment(_ label: String, _ date: Binding<Date>, from: Date) -> some View {
         HStack(spacing: 8) {
             name(label)
-            Group {
-                DatePicker(label + " on", selection: date, in: from..., displayedComponents: .date).labelsHidden().fixedSize()
-                if !draft.allDay { DatePicker(label + " at", selection: date, in: from..., displayedComponents: .hourAndMinute).labelsHidden().fixedSize() }
+            DayField(label: label, date: date, from: from)
+            if !draft.allDay {
+                let c = Day.calendar.dateComponents([.hour, .minute], from: date.wrappedValue)
+                TimeField(label: label, minute: (c.hour ?? 0) * 60 + (c.minute ?? 0)) { m in
+                    guard var d = Day.calendar.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: date.wrappedValue) else { return }
+                    // An end before the start is the next morning.
+                    if d <= from { d = Day.calendar.date(byAdding: .day, value: 1, to: d) ?? d }
+                    else if date.wrappedValue.timeIntervalSince(from) < 86_400, let sooner = Day.calendar.date(byAdding: .day, value: -1, to: d), sooner > from { d = sooner }
+                    date.wrappedValue = d
+                }
             }
-            // These fields measure themselves with the Mac's own font.
-            .datePickerStyle(.field)
-            .environment(\.locale, Locale(identifier: Clock.uses24 ? "en_US@hours=h23" : "en_US"))
-            .environment(\.font, nil)
         }
     }
 

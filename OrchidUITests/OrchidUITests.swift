@@ -20,25 +20,32 @@ final class OrchidUITests: XCTestCase {
         for i in 0..<count { shot(String(format: "%@-%02d", name, i)); usleep(300_000) }
     }
     func test1Film() {
-        film("f-close", 18, tasks: true, ["-slow", "YES", "-film", "tasks"])
-        film("f-open", 18, tasks: false, ["-slow", "YES", "-film", "tasks"])
-        film("f-side", 14, tasks: true, ["-slow", "YES", "-film", "sidebar"])
-        film("f-back", 18, tasks: true, ["-slow", "YES", "-film", "back"])
-        film("f-flurry", 34, tasks: true, ["-film", "flurry"])
-        film("f-present", 26, tasks: true, ["-film", "present"])
-        launch(tasks: true, ["-film", "days"]); usleep(6_000_000)
-        for i in 0..<110 { shot(String(format: "f-days-%02d", i)) }
         launch(tasks: false, side: false, ["-film", "peek"]); usleep(9_000_000); shot("f-peek")
+    }
+    func test4Fields() {
+        launch(tasks: false, []); sleep(2)
+        app.typeKey("t", modifierFlags: []); sleep(1); shot("p-0"); app.typeKey("p", modifierFlags: []); sleep(1); shot("p-1"); app.typeKey("p", modifierFlags: []); sleep(1); shot("p-2")
+        launch(tasks: false, ["-state", "details"]); sleep(3); shot("d-0")
+        let starts = app.textFields["Starts at"]
+        XCTAssertTrue(starts.waitForExistence(timeout: 5))
+        // Typed, then Save clicked straight away, without Return.
+        starts.click(); app.typeKey("a", modifierFlags: .command); app.typeText("1115 pm"); shot("d-1-typed")
+        app.buttons["Save"].firstMatch.click(); sleep(2); shot("d-2-saved")
+        let made = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Meeting 1 about' AND label CONTAINS '23:15'")).firstMatch
+        XCTAssertTrue(made.waitForExistence(timeout: 3), "a typed time is saved without pressing Return")
+        // Typed, then a click on the calendar.
+        launch(tasks: false, ["-state", "details"]); sleep(3)
+        starts.click(); app.typeKey("a", modifierFlags: .command); app.typeText("2215")
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.97)).click(); sleep(2); shot("d-3-clicked-away")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Meeting 1 about' AND label CONTAINS '22:15'")).firstMatch.waitForExistence(timeout: 3), "and when clicking away")
+        launch(tasks: false, ["-state", "details"]); sleep(3)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Starts on'")).firstMatch.click(); sleep(1); shot("d-4-day")
     }
     func test3Craft() {
         launch(tasks: true, ["-fakeGoogle", "YES"]); sleep(3); shot("k-craft")
     }
     func test2Sizes() {
-        for wide in [560, 725, 1000] {
-            for state in ["week", "details", "day", "month"] { for tasks in [false, true] where !(tasks && state == "details") {
-                launch(tasks: tasks, ["-wide", "\(wide)", "-state", state]); sleep(3); shot("n-\(wide)-\(state)-\(tasks ? "tasks" : "bare")")
-            } }
-        }
+        for wide in [560, 725, 1000] { launch(tasks: false, ["-wide", "\(wide)", "-state", "details"]); sleep(3); shot("n-\(wide)-details") }
         launch(tasks: true, ["-wide", "740", "-panelWidth", "<real>480</real>"]); sleep(3); shot("n-740-widepanel")
         launch(tasks: false, side: false, ["-wide", "560"]); sleep(3); shot("n-560-noside")
         launch(tasks: false, ["-wide", "1000", "-state", "present"]); sleep(4); shot("n-1000-present")

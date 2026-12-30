@@ -1,0 +1,5 @@
+Craft tasks show here, and ticks, times, days and deadlines go back to Craft
+P hides and shows the plan on the selected day
+Scrolling the month is smooth
+Short event titles aren't cut by the date bubbles any more
+Updates come from inside Orchid, like this one

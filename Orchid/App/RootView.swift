@@ -10,6 +10,7 @@ struct RootView: View {
             Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, panel: model.panelShown, width: model.panelWidth, view: model.view, month: model.month, day: model.dayOpen)
             if !model.sidebarShown { SidebarEdge(model: model) }
             if model.helpShown { HelpCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
+            if model.updater.asking, !model.presenting { UpdateCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).transition(.opacity) }
             if model.presenting { PresentView(model: model).transition(.identity).zIndex(10) }
         }
         .ignoresSafeArea()
@@ -31,6 +32,9 @@ struct RootView: View {
         .alert("Orchid", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
             Button("OK") { model.problem = nil }
         } message: { Text(model.problem ?? "") }
+        .background(Color.clear.alert("Updates", isPresented: Binding(get: { model.updater.word != nil }, set: { if !$0 { model.updater.word = nil } })) {
+            Button("OK") { model.updater.word = nil }
+        } message: { Text(model.updater.word ?? "") })
     }
 }
 
@@ -168,6 +172,7 @@ struct Sidebar: View {
             Spacer().frame(height: 54)
             SideButton("calendar", "Calendar", on: true) { model.goToday() }
             Spacer()
+            if model.updater.state == .ready, !model.updater.asking { SideButton("arrow.down.circle.fill", "Update Orchid") { model.updater.asking = true } }
             SideButton("arrow.clockwise", "Refresh (R)", turns: model.refreshes) { model.refreshes += 1; model.reload() }
             SideButton("sidebar.left", model.sidebarShown ? "Hide sidebar (⌘S)" : "Keep sidebar (⌘S)") { model.toggleSidebar() }
             SideButton("keyboard", "Shortcuts (?)") { model.helpShown.toggle() }
@@ -254,7 +259,7 @@ struct HelpCard: View {
     let model: AppModel
     private let rows = [("Drag", "Make an event on empty time, move one, or pull its edge"), ("Click", "Open an event or task on the right"), ("Space", "Open or close the day under your mouse"),
                         ("Red line", "Click it, or press Space on it, for Present"), ("T  W  M", "Today, week, month"), ("[  ]", "Back and forward"), ("← →", "Move between days"),
-                        ("↑ ↓", "Scroll the hours"), ("S", "Tasks"), ("⌘S", "Sidebar"), ("⌘Z", "Undo a calendar change"), ("Delete", "Delete the open event"), ("Esc", "Close what's open")]
+                        ("↑ ↓", "Scroll the hours"), ("S", "Tasks"), ("P", "Hide or show the plan on the selected day"), ("⌘S", "Sidebar"), ("⌘Z", "Undo a calendar change"), ("Delete", "Delete the open event"), ("Esc", "Close what's open")]
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text("Keyboard and mouse").font(Theme.text(16, .semibold)).padding(.bottom, 3)
