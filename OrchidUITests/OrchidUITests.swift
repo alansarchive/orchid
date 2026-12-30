@@ -7,7 +7,7 @@ final class OrchidUITests: XCTestCase {
     private func launch(tasks: Bool, side: Bool = true, _ more: [String]) {
         app = XCUIApplication()
         // <true/> and not YES: the app reads these as yes or no, and a word would count as yes.
-        app.launchArguments = ["-demo", "YES", "-busy", "YES", "-sidebar", side ? "<true/>" : "<false/>", "-tasks", tasks ? "<true/>" : "<false/>", "-ApplePersistenceIgnoreState", "YES"] + more
+        app.launchArguments = ["-demo", "YES"] + (more.contains("-quiet") ? [] : ["-busy", "YES"]) + [ "-sidebar", side ? "<true/>" : "<false/>", "-tasks", tasks ? "<true/>" : "<false/>", "-ApplePersistenceIgnoreState", "YES"] + more
         app.launch()
     }
     private func shot(_ name: String) {
@@ -89,11 +89,13 @@ final class OrchidUITests: XCTestCase {
                 key("s"); usleep(150_000); shot(n + "-closing"); sleep(1); key("s"); usleep(150_000); shot(n + "-opening"); sleep(1); shot(n + "-again")
             }
         }
+    }
+    func test9Glow() {
         // The glow on the edge: opened by a click there, by the key, and quick toggling with the mouse on it.
         launch(tasks: false, ["-wide", "735"]); sleep(3)
         let edge = app.descendants(matching: .any)["Resize the panel"].firstMatch
         func lit(_ s: String) { print("FIELD glow \(s): '\(edge.value as? String ?? "none")'"); shot("glow-" + s) }
-        at(0.996, 0.5).hover(); usleep(500_000); lit("1-hover"); at(0.996, 0.5).click(); sleep(1); lit("2-clicked")
+        at(0.992, 0.5).hover(); usleep(500_000); lit("1-hover"); at(0.992, 0.5).click(); sleep(1); lit("2-clicked")
         at(0.5, 0.5).hover(); usleep(400_000); lit("3-away"); key("s"); sleep(1); lit("4-closed")
         at(0.996, 0.5).hover(); usleep(400_000); key("s"); sleep(1); lit("5-key"); for _ in 0..<7 { key("s") }; sleep(1); lit("6-quick")
         at(0.5, 0.5).hover(); usleep(400_000); lit("7-end")
@@ -117,11 +119,11 @@ final class OrchidUITests: XCTestCase {
     }
     func test8Event() {
         for (wide, panel) in [(1000, 344), (735, 240), (560, 290)] {
-            launch(tasks: false, side: wide == 1000, ["-fakeGoogle", "YES", "-clock", "900", "-defaultCalendar", "google|me@example.com|me@example.com", "-wide", "\(wide)", "-panelWidth", "<real>\(panel)</real>"]); sleep(4)
+            launch(tasks: false, side: wide == 1000, ["-quiet", "YES", "-fakeGoogle", "YES", "-clock", "1500", "-defaultCalendar", "google|me@example.com|me@example.com", "-wide", "\(wide)", "-panelWidth", "<real>\(panel)</real>"]); sleep(4)
             let n = "e-\(wide)"
-            let sync = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Team sync'")).firstMatch
+            shot(n + "-before"); let sync = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Team sync'")).firstMatch
             if sync.exists { sync.click(); sleep(1); shot(n + "-sync"); app.typeKey(.escape, modifierFlags: []); sleep(1) }
-            at(0.45, 0.80).press(forDuration: 0.1, thenDragTo: at(0.45, 0.90)); sleep(1); app.typeText("Planning the spring programme"); shot(n + "-new")
+            key("t"); sleep(1); at(0.4, 0.55).press(forDuration: 0.1, thenDragTo: at(0.4, 0.66)); sleep(1); shot(n + "-dragged"); let t = app.textFields["Event title"].exists ? app.textFields["Event title"] : app.textViews.firstMatch; guard t.exists else { print("FIELD \(wide) no new event"); continue }; t.click(); app.typeText("Planning the spring programme"); shot(n + "-new")
             app.textFields["Add guests"].click(); app.typeText("sam@example.com"); app.typeKey(.return, modifierFlags: []); sleep(1); shot(n + "-guest")
             if app.buttons["Add Google Meet?"].exists { app.buttons["Add Google Meet?"].click(); sleep(1) }
             for (b, m) in [("Add a reminder", "10 minutes before"), ("Add a reminder", "1 day before"), ("Busy", "Free"), ("Default visibility", "Private")] {
