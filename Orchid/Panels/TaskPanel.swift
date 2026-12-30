@@ -59,6 +59,8 @@ struct TaskPanel: View {
             .scrollIndicators(.never)
         }
         .environment(\.tightPanel, tight)
+        // As wide as the panel, whatever is in it, so one long row can't push the rest out on both sides.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: Bool.self) { $0.size.width < 343 } action: { tight = $0 }
     }
 

@@ -227,7 +227,7 @@ final class OrchidUITests: XCTestCase {
     func test10Calls() {
         launch(["-soon", "YES", "-clock", "900"])
         let pill = app.buttons["Join the call"].firstMatch, way = app.buttons["Join Weekly check-in"].firstMatch
-        XCTAssertTrue(pill.exists); XCTAssertTrue(way.exists); shot("60-soon")
+        XCTAssertTrue(pill.exists); XCTAssertTrue(way.exists); XCTAssertTrue(way.isHittable, "Join lies on top of its event"); shot("60-soon")
         let day = block("Weekly check-in"); day.click(); sleep(1); shot("61-call-details")
         XCTAssertTrue(app.buttons["Join Zoom"].exists); XCTAssertTrue(app.buttons["Copy link"].exists)
         app.typeKey(.escape, modifierFlags: []); sleep(1)
@@ -238,6 +238,31 @@ final class OrchidUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Join the call"].exists, "once you've joined, the red line tells the time again")
         XCTAssertTrue(way.exists, "the event keeps its button")
         XCTAssertFalse(app.buttons["Join Zoom"].exists, "Join doesn't open the details")
+    }
+
+    /// A small window with the narrowest panel and a long list: nothing in the panel leaves it.
+    func test11SmallPanel() {
+        launch(["-full", "YES", "-clock", "1230"])
+        app.typeKey("s", modifierFlags: .command); sleep(1)
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        corner.press(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: -(window.frame.width - 735), dy: 0))); sleep(1); shot("80-small")
+        let edge = app.descendants(matching: .any)["Resize the panel"].firstMatch, grab = edge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        grab.press(forDuration: 0.2, thenDragTo: grab.withOffset(CGVector(dx: 86, dy: 0))); sleep(1); shot("81-narrowest")
+        func inside(_ when: String) {
+            let left = edge.frame.midX, right = window.frame.maxX
+            XCTAssertEqual(right - left, 240, accuracy: 4, "the panel is at its narrowest")
+            for name in ["All", "Today", "Past", "No time", "Mark done", "Add a task to Work"] {
+                let b = app.buttons[name].firstMatch
+                guard b.exists else { XCTAssertTrue(name.hasPrefix("Add"), "\(name) is there, \(when)"); continue }
+                XCTAssertGreaterThanOrEqual(b.frame.minX, left - 1, "\(name) starts in the panel, \(when)")
+                XCTAssertLessThanOrEqual(b.frame.maxX, right + 1, "\(name) ends in the panel, \(when)")
+            }
+            XCTAssertLessThanOrEqual(app.buttons["Month"].firstMatch.frame.maxX, left, "the toolbar stays over the calendar, \(when)")
+        }
+        inside("at rest")
+        at(0.85, 0.4).hover(); sleep(1); shot("82-narrowest-hover"); inside("under the mouse")
+        app.buttons["Past"].firstMatch.click(); sleep(1); shot("83-narrowest-past"); inside("on Past")
+        at(0.85, 0.5).scroll(byDeltaX: 0, deltaY: -600); sleep(1); shot("84-narrowest-scrolled")
     }
 
     /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.

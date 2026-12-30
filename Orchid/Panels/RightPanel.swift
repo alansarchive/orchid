@@ -17,7 +17,8 @@ struct RightPanel: View {
                 DetailPanel(model: model).id(model.detail?.id ?? Block.draftID).transition(.offset(x: 24).combined(with: .opacity))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .clipped()
         .onChange(of: editing) { if editing { alone = !model.tasksShown } }
         .onChange(of: model.tasksShown) { if model.tasksShown { alone = false } }
     }

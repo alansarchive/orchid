@@ -236,27 +236,16 @@ final class DayColumn: FlippedView {
     override func accessibilityChildren() -> [Any]? {
         let ways = blocks.filter { live.contains($0.id) }
         if spoken.count != blocks.count + ways.count {
-            spoken = blocks.map { b in
+            // Join lies on top of its event. macOS takes the first one that's under a point, so it comes first.
+            spoken = (ways.map { "Join \($0.title)" } + blocks.map { "\($0.title), \(Clock.range($0.start, $0.end))" }).map { name in
                 let e = NSAccessibilityElement()
-                e.setAccessibilityRole(.button)
-                e.setAccessibilityLabel("\(b.title), \(Clock.range(b.start, b.end))")
-                e.setAccessibilityParent(self)
-                return e
-            } + ways.map { b in
-                let e = NSAccessibilityElement()
-                e.setAccessibilityRole(.button); e.setAccessibilityLabel("Join \(b.title)"); e.setAccessibilityParent(self)
+                e.setAccessibilityRole(.button); e.setAccessibilityLabel(name); e.setAccessibilityParent(self)
                 return e
             }
         }
-        for (e, b) in zip(spoken, blocks) { e.setAccessibilityFrame(window?.convertToScreen(convert(rect(b), to: nil)) ?? .zero) }
-        for (e, b) in zip(spoken.dropFirst(blocks.count), ways) { let r = rect(b); e.setAccessibilityFrame(window?.convertToScreen(convert(BlockCard.joinRect(r.size).offsetBy(dx: r.minX, dy: r.minY), to: nil)) ?? .zero) }
+        for (e, b) in zip(spoken.dropFirst(ways.count), blocks) { e.setAccessibilityFrame(window?.convertToScreen(convert(rect(b), to: nil)) ?? .zero) }
+        for (e, b) in zip(spoken, ways) { let r = rect(b); e.setAccessibilityFrame(window?.convertToScreen(convert(BlockCard.joinRect(r.size).offsetBy(dx: r.minX, dy: r.minY), to: nil)) ?? .zero) }
         return spoken
-    }
-
-    /// Join lies on top of its event, so it answers first.
-    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
-        _ = accessibilityChildren()
-        return spoken.last { $0.accessibilityFrame().contains(point) } ?? super.accessibilityHitTest(point)
     }
 
     // The rooster and owl live in small views of their own, over the drawing, so they can move.
