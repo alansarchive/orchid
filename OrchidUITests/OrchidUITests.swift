@@ -113,8 +113,10 @@ final class OrchidUITests: XCTestCase {
         at(0.996, 0.5).hover(); usleep(500_000); shot("22-right-edge")
         at(0.996, 0.5).click(); sleep(1); shot("23-week-panel")
         at(0.037, 0.76).hover(); usleep(400_000); shot("24-tip")
-        app.typeKey("s", modifierFlags: .command); sleep(1)
-        at(0.004, 0.5).hover(); usleep(700_000); shot("25-sidebar-out")
+        app.typeKey("s", modifierFlags: .command); sleep(1); shot("25-sidebar-away")
+        at(0.004, 0.5).hover(); usleep(700_000); shot("26-sidebar-out")
+        at(0.03, 0.5).hover(); sleep(1); shot("27-sidebar-stays")
+        at(0.4, 0.5).hover(); sleep(1); shot("28-sidebar-gone")
     }
 
     /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.
