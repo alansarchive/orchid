@@ -38,6 +38,7 @@ final class OrchidUITests: XCTestCase {
         app.typeKey("w", modifierFlags: []); sleep(1)
         app.typeKey(" ", modifierFlags: []); usleep(120_000); shot("3-day-opening"); sleep(1); shot("3-day")
         XCTAssertTrue(app.buttons["Back to the week"].exists)
+        app.typeKey("]", modifierFlags: []); sleep(1); shot("3-day-next-week"); app.typeKey("[", modifierFlags: []); sleep(1); shot("3-day-again")
         app.typeKey(.escape, modifierFlags: []); sleep(1)
         app.typeKey("s", modifierFlags: []); app.typeKey("s", modifierFlags: .command); sleep(1); shot("4-only-calendar")
         app.typeKey("p", modifierFlags: []); sleep(1); shot("4-plan-hidden"); app.typeKey("p", modifierFlags: [])
