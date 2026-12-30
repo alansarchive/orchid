@@ -1,59 +1,25 @@
 name: Build
-# Started by hand only: these minutes cost money.
+# Scratch: how smooth the last versions are, on one and the same Mac.
 on:
   workflow_dispatch:
-    # A few tests again and again on one Mac. Such a run never counts as passed, so it can't be released.
-    inputs:
-      only: { description: "Only these tests, split by spaces", default: "" }
-      times: { description: "How often, at least 2", default: "2" }
-concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
-  # Two Macs side by side, each with its own part. Every test has to be in one of them.
-  beta:
+  compare:
     runs-on: macos-26
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include: >-
-          ${{ fromJSON(inputs.only && '[{ "part": "try", "tests": "" }]' || '[
-          { "part": "events", "tests": "test2DragMakesAnEvent test4Google test5ResizeAndBubble test6Playful test7QuickAndNarrow" },
-          { "part": "views", "tests": "test1Views test3Present test8Back test9Ahead test10Calls test11SmallPanel test12Hours" }
-          ]') }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - name: Build and test Orchid Beta
-        env: { ASKED: "${{ inputs.only }}", TIMES: "${{ inputs.times }}" }
-        run: |
-          set -o pipefail
-          for t in $(grep -oE 'func test[0-9A-Za-z]+' OrchidUITests/OrchidUITests.swift | cut -c6-); do grep -q "\"tests\":.*[\" ]$t[\" ]" .github/workflows/build.yml || { echo "error: $t is in no part"; exit 1; }; done
-          ONLY=(); for t in ${{ matrix.part == 'try' && '$ASKED' || matrix.tests }}; do ONLY+=("-only-testing:OrchidUITests/OrchidUITests/$t"); done
-          python3 Tools/fake_google.py > /tmp/google.txt 2>&1 &
-          xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 "${ONLY[@]}" ${{ matrix.part == 'try' && '-test-iterations $TIMES' || '' }} test > /tmp/log.txt 2>&1 && R=0 || R=$?
-          grep -E "error:|\.swift.*warning:|BUILD|TEST|Test Case|xcodebuild:" /tmp/log.txt | sort -u | head -80
-          cat /tmp/google.txt
-          [ ${{ matrix.part }} != views ] && [[ "$ASKED" != *bench* ]] || (D="build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta"; "$D" -demo YES -bench YES > /tmp/bench.txt 2>&1 & P=$!; for i in $(seq 170); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null; grep BENCH /tmp/bench.txt) || true
-          if [ $R = 0 ] && [ ${{ matrix.part }} = events ]; then
-            sent() { grep -q "$1" /tmp/google.txt || { echo "error: Google or Craft wasn't sent the right thing: $1"; R=1; }; }
-            sent 'CHANGE POST .*sendUpdates=all.*"email": "jordan@example.com".*"location": "Blue Door Books, 12 Main St"'
-            sent 'CHANGE POST .*"email": "sam@example.com"'
-            sent 'CHANGE POST .*hangoutsMeet.*"method": "popup", "minutes": 10'
-            sent 'CHANGE PATCH .*events/sync .*UNTIL='
-            sent 'CRAFT .*"markdown": "Read \[chapter 4\](https://example.com) - 30 min"'
-            sent 'CRAFT .*"state": "done"'
-            if grep -q 'CRAFT PAGE CHANGED' /tmp/google.txt; then echo "error: a Craft page was written to"; R=1; fi
-          fi
-          sed -n '/@@TREE$/,/@@TREEEND/p' /tmp/log.txt | cut -c1-180 | head -150
-          for f in ~/Library/Logs/DiagnosticReports/Orchid*.ips; do [ -f "$f" ] && python3 Tools/crash.py "$f"; done
-          [ ${{ matrix.part }} != try ] || { echo "Only a try: R=$R"; exit 1; }
-          exit $R
-      - name: Pictures
-        if: always()
-        run: |
-          D=$(find ~/Library/Containers /tmp /private/var/folders -type d -name orchid-shots 2>/dev/null | head -1); echo "in $D"
-          for f in "$D"/*.png; do
-            [ -f "$f" ] || continue
-            sips -Z 1500 -s format jpeg -s formatOptions 60 "$f" --out /tmp/s.jpg >/dev/null
-            echo "@@BEGIN $(basename "$f")"; base64 -b 2000 -i /tmp/s.jpg; echo "@@END"
+        with: { fetch-depth: 0 }
+      - run: |
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          for c in 1fcedb2 f3c2155 bfbaa92; do
+            git worktree add -q /tmp/$c $c
+            (cd /tmp/$c && xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 build > /tmp/$c.txt 2>&1 && echo built $c || grep error: /tmp/$c.txt)
           done
+          sleep 45
+          for n in 1 2; do for c in 1fcedb2 f3c2155 bfbaa92; do
+            echo "LOAD $(uptime)"
+            "/tmp/$c/build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta" -demo YES -bench YES > /tmp/b.txt 2>&1 & P=$!
+            for i in $(seq 170); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null
+            grep "BENCH.*missed" /tmp/b.txt | sed "s/BENCH/ROW $n $c/"; sleep 5
+          done; done
