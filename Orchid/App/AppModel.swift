@@ -209,10 +209,16 @@ final class AppModel {
         // The event being made shows as a block straight away.
         if let draft, draft.isNew, !draft.allDay {
             let at = Day.split(draft.start)
-            if at.day == day {
+            if at.day == day || (at.day == day + 1 && at.minute < GridMetrics.end - 1440) {
+                let from = at.minute + (at.day - day) * 1440
                 list.append(Block(id: Block.draftID, kind: .draft, title: draft.title.isEmpty ? "New event" : draft.title, color: calendarColor(draft.calendarID),
-                                  day: day, start: at.minute, end: at.minute + max(15, Int(draft.end.timeIntervalSince(draft.start) / 60))))
+                                  day: day, start: from, end: min(GridMetrics.end, from + max(15, Int(draft.end.timeIntervalSince(draft.start) / 60)))))
             }
+        }
+        // A column runs on to 6 the next morning, so it also shows what starts by then. The rest of a long event is already there.
+        let here = Set(timed(day).map(\.details))
+        list += timed(day + 1).filter { $0.start < GridMetrics.end - 1440 && !here.contains($0.details) }.map {
+            Block(id: $0.id, kind: .event($0), title: $0.title, color: $0.color, day: day, start: $0.start + 1440, end: min(GridMetrics.end, $0.end + 1440))
         }
         return BlockLayout.day(routine: routine(day), real: list)
     }
@@ -427,7 +433,14 @@ final class AppModel {
             change(task.id) { $0.day = day; $0.start = start; if end - start != block.end - block.start { $0.minutes = end - start } }
         } else if let event = block.event {
             var new = event.details
-            new.start = Day.moment(day, start); new.end = Day.moment(day, end)
+            // Moved by as much as the block was: a block can be only the part of a long event that fits its day.
+            func shift(_ d: Date, by minutes: Int) -> Date {
+                let at = Day.split(d), days = day - block.day
+                if days == 0 && minutes == 0 { return d }
+                let all = (at.day + days) * 1440 + at.minute + minutes
+                return Day.moment(all / 1440, all % 1440)
+            }
+            new.start = shift(new.start, by: start - block.start); new.end = shift(new.end, by: end - block.end)
             guard new != event.details else { return }
             draft = nil; detail = nil
             place(new, was: event.details)

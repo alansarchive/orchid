@@ -233,17 +233,20 @@ struct SidebarEdge: View {
             Capsule().fill(over ? Color.sky : Color.sky.opacity(0.45)).frame(width: 4, height: 44).scaleEffect(y: over ? 1.3 : 1).animation(.easeOut(duration: 0.15), value: over).padding(.leading, 2)
                 .frame(width: 10).frame(maxHeight: .infinity, alignment: .center).contentShape(.rect)
                 .onTapGesture { wait?.cancel(); model.toggleSidebar() }
-                .onHover { over = $0; peek($0) }
+                .onHover { over = $0 }
             if model.sidebarPeek {
                 Sidebar(model: model)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                    .glassEffect(.regular.tint(Color(nsColor: Theme.glass)), in: .rect(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.sky.opacity(0.22)).allowsHitTesting(false))
                     .shadow(color: .black.opacity(0.3), radius: 16, y: 4)
                     .padding(Theme.gap)
-                    .onHover { peek($0) }
                     .transition(.move(edge: .leading))
             }
         }
         .frame(maxHeight: .infinity)
+        // One place to watch, the edge and the sidebar together: with two, the sidebar coming over the edge told the edge the mouse had left.
+        .contentShape(.rect)
+        .onHover { peek($0) }
     }
 }
 

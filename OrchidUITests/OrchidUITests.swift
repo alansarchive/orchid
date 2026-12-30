@@ -25,9 +25,9 @@ final class OrchidUITests: XCTestCase {
         film("f-side", 14, tasks: true, ["-slow", "YES", "-film", "sidebar"])
         film("f-back", 18, tasks: true, ["-slow", "YES", "-film", "back"])
         film("f-flurry", 34, tasks: true, ["-film", "flurry"])
-        film("f-present", 12, tasks: true, ["-film", "present"])
-        launch(tasks: true, ["-film", "days"]); usleep(4_500_000)
-        for i in 0..<70 { shot(String(format: "f-days-%02d", i)) }
+        film("f-present", 26, tasks: true, ["-film", "present"])
+        launch(tasks: true, ["-film", "days"]); usleep(6_000_000)
+        for i in 0..<110 { shot(String(format: "f-days-%02d", i)) }
         launch(tasks: false, side: false, ["-film", "peek"]); usleep(9_000_000); shot("f-peek")
     }
     func test2Sizes() {

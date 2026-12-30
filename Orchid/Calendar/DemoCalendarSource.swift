@@ -29,6 +29,8 @@ final class DemoCalendarSource: CalendarSource {
         var trip = EventDraft(eventID: "trip", title: "Holiday", calendarID: "c", start: Day.date(w + 4), end: Day.date(w + 5)); trip.allDay = true
         drafts.append(trip)
         if ProcessInfo.processInfo.arguments.contains("-busy") {
+            // The same meeting in three calendars.
+            for c in ["a", "b", "c"] { drafts.append(EventDraft(eventID: "same\(c)", title: "One meeting in three calendars", calendarID: c, start: Day.moment(w + 2, 900), end: Day.moment(w + 2, 1020))) }
             for c in ["c", "h2", "h3"] { for d in [1, 3] {
                 var h = EventDraft(eventID: "\(c)\(d)", title: d == 1 ? "New Year's Eve" : "A holiday with quite a long name", calendarID: c, start: Day.date(w + d), end: Day.date(w + d + 1)); h.allDay = true
                 drafts.append(h)
