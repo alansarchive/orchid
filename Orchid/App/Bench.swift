@@ -121,6 +121,27 @@ final class Bench: NSObject {
         await measure("swiping slowly", 1) { i in
             Task { for _ in 0..<110 { model.weekGrid?.nudge(i % 2 == 0 ? 7 : -7); try? await Task.sleep(for: .milliseconds(8)) } }
         }
+        // A real swipe: fingers for a tenth of a second, then coming to rest. Also one that's caught halfway by the next.
+        if let grid = model.weekGrid {
+            for (name, by, again) in [("soft", CGFloat(5), false), ("usual", 14, false), ("hard", -30, false), ("caught", 16, true)] {
+                var way: [CGFloat] = [], ended = false
+                Task {
+                    for _ in 0..<(again ? 3 : 1) {
+                        for _ in 0..<14 { grid.drag(by, at: CACurrentMediaTime()); try? await Task.sleep(for: .milliseconds(8)) }
+                        grid.release(by * 110)
+                        try? await Task.sleep(for: .milliseconds(again ? 180 : 2600))
+                    }
+                    if again { try? await Task.sleep(for: .milliseconds(2600)) }
+                    ended = true
+                }
+                while !ended { way.append(grid.across); try? await Task.sleep(for: .milliseconds(16)) }
+                let steps = zip(way, way.dropFirst()).map { $1 - $0 }
+                print("BENCH swipe \(name): \(Int(way.last! - way[0])) points, on a day: \(grid.restsOnDay), turned back: \(steps.contains { $0 * by < -0.5 }), steps " + steps.prefix(110).map { "\(Int($0.rounded()))" }.joined(separator: " "))
+            }
+        }
+        await measure("swipe and rest", 1.2) { i in
+            Task { for _ in 0..<14 { model.weekGrid?.drag(i % 2 == 0 ? 16 : -16, at: CACurrentMediaTime()); try? await Task.sleep(for: .milliseconds(8)) }; model.weekGrid?.release(i % 2 == 0 ? 1800 : -1800) }
+        }
         model.weekGrid?.willResize(); model.dayGrid?.willResize()
         await measure("resize", 0.4) { i in
             Task { for n in 0..<24 { model.resizePanel(i % 2 == 0 ? 300 + CGFloat(n) * 6 : 438 - CGFloat(n) * 6); try? await Task.sleep(for: .milliseconds(8)) } }

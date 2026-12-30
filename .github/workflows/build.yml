@@ -21,7 +21,7 @@ jobs:
         include: >-
           ${{ fromJSON(inputs.only && '[{ "part": "try", "tests": "" }]' || '[
           { "part": "events", "tests": "test2DragMakesAnEvent test4Google test5ResizeAndBubble test6Playful test7QuickAndNarrow" },
-          { "part": "views", "tests": "test1Views test3Present test8Back test9Ahead test10Calls test11SmallPanel" }
+          { "part": "views", "tests": "test1Views test3Present test8Back test9Ahead test10Calls test11SmallPanel test12Swiping" }
           ]') }}
     steps:
       - uses: actions/checkout@v4

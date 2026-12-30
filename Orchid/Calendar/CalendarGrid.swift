@@ -85,9 +85,11 @@ final class CalendarGrid: NSView {
         center.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         center.addObserver(self, selector: #selector(swipeBegan), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         center.addObserver(self, selector: #selector(settled), name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        watcher = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in self?.takes(e) == true ? nil : e }
     }
     required init?(coder: NSCoder) { fatalError() }
-    deinit { NotificationCenter.default.removeObserver(self) }
+    deinit { NotificationCenter.default.removeObserver(self); if let watcher { NSEvent.removeMonitor(watcher) } }
+    nonisolated(unsafe) private var watcher: Any?
 
     // MARK: Layout
 
@@ -118,6 +120,9 @@ final class CalendarGrid: NSView {
             return
         }
         if link != nil { finishAnimation() }
+        // Laid out again at the same size, which is no reason to stop the days.
+        if swipe != nil, colW == (isDay ? area : (area / CGFloat(daysThatFit())).rounded(.down)) { return }
+        halt(atDay: true)
 
         let was = shownDays
         let first = colW > 0 ? offset.x / colW : 0
@@ -139,6 +144,7 @@ final class CalendarGrid: NSView {
     func willSlide(by change: CGFloat) {
         guard ready, colW > 0, !Still.on else { return }
         if link != nil { finishAnimation() }
+        halt(atDay: true)
         let end = max(1, area + change), home = slide?.home ?? offset.x / colW
         if isDay {
             slide = Slide(area: (area, end), w: (colW, end), x: (offset.x, CGFloat(selected) * end), day: CGFloat(selected), days: shownDays, home: home)
@@ -168,7 +174,7 @@ final class CalendarGrid: NSView {
     }
 
     /// The tasks panel's edge being dragged.
-    func willResize() { if link != nil { finishAnimation() }; slide = nil; resizing = true }
+    func willResize() { if link != nil { finishAnimation() }; halt(atDay: true); slide = nil; resizing = true }
     func didResize() {
         resizing = false
         let days = daysThatFit()
@@ -473,6 +479,8 @@ final class CalendarGrid: NSView {
 
     func pressed(_ p: NSPoint) {
         guard colW > 0, link == nil else { return }
+        // A press while the days still go by only stops them.
+        if let s = swipe { if let c = s.coast, abs(c.end - offset.x) < 6 { halt(atDay: true) } else { release(0); return } }
         let day = Int(p.x / colW), local = NSPoint(x: p.x - CGFloat(day) * colW, y: p.y)
         let column = columns[day]
         if let b = column?.block(at: local), !b.isRoutine {
@@ -554,7 +562,7 @@ final class CalendarGrid: NSView {
         else if x + colW > offset.x + area { glide(to: NSPoint(x: x + colW - area, y: offset.y)) }
     }
 
-    func show(_ day: Int) { guard colW > 0 else { return }; move(to: NSPoint(x: CGFloat(lead(day)) * colW, y: offset.y)); refresh() }
+    func show(_ day: Int) { guard colW > 0 else { return }; halt(); move(to: NSPoint(x: CGFloat(lead(day)) * colW, y: offset.y)); refresh() }
 
     func page(_ by: Int) {
         guard colW > 0 else { return }
@@ -570,11 +578,117 @@ final class CalendarGrid: NSView {
 
     func scrollHours(_ by: CGFloat) { glide(to: NSPoint(x: offset.x, y: offset.y + by * 60 * GridMetrics.perMinute), length: 0.16) }
 
+    // MARK: Swiping sideways
+
+    /// Two fingers moving the days, and the days coming to rest afterwards.
+    private struct Swipe { var ahead: CGFloat = 0, recent: [(at: TimeInterval, by: CGFloat)] = [], coast: Coast?, since: CFTimeInterval = 0, down = true }
+    private var swipe: Swipe?
+    private var swipeLink: CADisplayLink?
+    /// The gesture that's going on: not known yet which way it goes, sideways, or up and down, which is the scroll view's.
+    private enum Way { case open([NSEvent]), sideways, upright }
+    private var way = Way.upright
+
+    /// Sideways gestures on the trackpad are followed here, because the scroll view stops them wherever they run out.
+    private func takes(_ e: NSEvent) -> Bool {
+        guard e.window === window, inFront, ready, colW > 0, !Still.on, slide == nil, !resizing else { return false }
+        if e.phase == [], e.momentumPhase == [] { return false }
+        if e.phase.contains(.mayBegin) || e.phase.contains(.began) {
+            guard let root = window?.contentView, let v = root.hitTest(root.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow), v.isDescendant(of: self), !isHiddenOrHasHiddenAncestor else { way = .upright; return false }
+            // Fingers on the trackpad hold the days where they are.
+            if swipe != nil { hold() }
+            if e.phase.contains(.mayBegin) { way = .upright; return false }
+            way = .open([])
+        }
+        switch way {
+        case .upright:
+            // The fingers rested on the days and left again without going anywhere.
+            if let s = swipe, s.coast == nil, e.phase.contains(.cancelled) || e.phase.contains(.ended) { release(0) }
+            return false
+        case .open(let held):
+            let all = held + [e], x = all.reduce(0) { $0 + abs($1.scrollingDeltaX) }, y = all.reduce(0) { $0 + abs($1.scrollingDeltaY) }
+            if x + y < 3, all.count < 4, !e.phase.contains(.ended), !e.phase.contains(.cancelled) { way = .open(all); return true }
+            if x > y {
+                way = .sideways
+                if link != nil { finishAnimation() }
+                all.forEach(follow)
+            } else {
+                way = .upright
+                if swipe != nil { release(0) }
+                all.forEach { scroll.scrollWheel(with: $0) }
+            }
+            return true
+        case .sideways: follow(e); return true
+        }
+    }
+    private func follow(_ e: NSEvent) {
+        // What macOS adds after the fingers are gone is left out; the days have their own way to come to rest.
+        guard e.momentumPhase == [] else { return }
+        if e.scrollingDeltaX != 0 { drag(-e.scrollingDeltaX * Coast.gain, at: e.timestamp) }
+        if e.phase.contains(.ended) || e.phase.contains(.cancelled) { release(speed(at: e.timestamp)) }
+    }
+    /// The last twentieth of a second or so says how fast the fingers went. Resting before letting go leaves nothing.
+    private func speed(at now: TimeInterval) -> CGFloat {
+        guard let last = swipe?.recent.last, now - last.at < 0.05 else { return 0 }
+        let near = swipe!.recent.filter { last.at - $0.at < 0.06 }
+        guard near.count > 1 else { return 0 }
+        return near.dropFirst().reduce(0) { $0 + $1.by } / CGFloat(max(0.008, last.at - near[0].at))
+    }
+    private func hold() {
+        guard swipe != nil else { return }
+        swipe = Swipe()
+    }
+    func drag(_ by: CGFloat, at now: TimeInterval) {
+        if swipe == nil || swipe?.coast != nil { swipe = Swipe() }
+        scrolling = true
+        swipe?.ahead += by
+        swipe?.recent.append((now, by))
+        if (swipe?.recent.count ?? 0) > 24 { swipe?.recent.removeFirst(12) }
+        run()
+    }
+    /// Let go: from here the days slow down by themselves and end on one.
+    func release(_ speed: CGFloat) {
+        if swipe == nil { swipe = Swipe() }
+        guard var s = swipe else { return }
+        if s.ahead != 0 { move(to: NSPoint(x: offset.x + s.ahead, y: offset.y)) }
+        s.ahead = 0; s.down = false; s.since = 0
+        s.coast = Coast(x: offset.x, speed: speed, width: colW, last: max(0, Day.count - (isDay ? 1 : shownDays)))
+        swipe = s
+        run()
+    }
+    private func run() {
+        guard swipeLink == nil else { return }
+        swipeLink = displayLink(target: self, selector: #selector(swiping))
+        swipeLink?.add(to: .main, forMode: .common)
+    }
+    @objc private func swiping(_ link: CADisplayLink) {
+        guard var s = swipe else { link.invalidate(); swipeLink = nil; return }
+        if let c = s.coast {
+            // The first picture is already one frame on, or there would be one that stands still.
+            if s.since == 0 { s.since = link.timestamp; swipe = s }
+            let t = CGFloat(link.targetTimestamp - s.since)
+            if c.isDone(t) { halt(atDay: true); settled(); return }
+            move(to: NSPoint(x: c.place(t), y: offset.y))
+        } else if s.ahead != 0 {
+            let by = s.ahead
+            s.ahead = 0; swipe = s
+            move(to: NSPoint(x: offset.x + by, y: offset.y))
+        }
+    }
+    /// Something else moves the days now.
+    private func halt(atDay: Bool = false) {
+        guard let s = swipe else { return }
+        swipe = nil; scrolling = false
+        swipeLink?.invalidate(); swipeLink = nil
+        guard atDay, let c = s.coast else { return }
+        move(to: NSPoint(x: c.end, y: offset.y))
+        if isDay, selected != c.day { selected = c.day; DispatchQueue.main.async { [model] in if model.dayOpen { model.selected = c.day } } }
+    }
+
     /// Swipes come to rest on a whole day.
     @objc private func settled() {
         scrolling = false
         guard inFront, colW > 0 else { return }
-        guard colW > 0, link == nil else { return }
+        guard colW > 0, link == nil, swipe == nil else { return }
         let day = Int((offset.x / colW).rounded())
         if isDay { model.selected = day; selected = day }
         let x = CGFloat(day) * colW
@@ -587,6 +701,7 @@ final class CalendarGrid: NSView {
         layoutSubtreeIfNeeded()
         guard colW > 0 else { return }
         if link != nil { finishAnimation() }
+        halt()
         move(to: NSPoint(x: CGFloat(day) * colW, y: y)); refresh()
         columns.values.forEach(fill)
         columns[day]?.writeNow()
@@ -595,6 +710,7 @@ final class CalendarGrid: NSView {
     /// The week behind it, with the day in view for the card to go back to.
     func reveal(_ day: Int, hours y: CGFloat) {
         guard colW > 0 else { return }
+        halt(atDay: true)
         selected = day
         let first = Int((offset.x / colW).rounded())
         let at = (first..<(first + shownDays)).contains(day) ? first : lead(day)
@@ -608,6 +724,8 @@ final class CalendarGrid: NSView {
         return (GridMetrics.axis + CGFloat(day) * colW - offset.x, colW)
     }
     /// As if two fingers had moved this far, for measuring.
+    var restsOnDay: Bool { swipe == nil && link == nil && abs(offset.x - (offset.x / colW).rounded() * colW) < 0.6 }
+    var across: CGFloat { offset.x }
     func nudge(_ dx: CGFloat, _ dy: CGFloat = 0) { move(to: NSPoint(x: offset.x + dx, y: offset.y + dy)) }
     var shownBlocks: Int { columns.values.reduce(0) { $0 + $1.blocks.count } }
     func scroll(to minute: Int) { glide(to: NSPoint(x: offset.x, y: GridMetrics.y(minute) - 150), length: 0.3) }
@@ -615,6 +733,7 @@ final class CalendarGrid: NSView {
     private func glide(to p: NSPoint, length: CFTimeInterval = 0.26) { animate(width: colW, x: p.x, y: p.y, length: length) }
 
     private func animate(width: CGFloat, x: CGFloat, y: CGFloat, length: CFTimeInterval) {
+        halt()
         let maxY = max(0, GridMetrics.height - bounds.height)
         animFrom = (colW, offset.x, offset.y)
         animTo = (width, x, min(max(0, y), maxY))
