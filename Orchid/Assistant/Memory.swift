@@ -17,7 +17,7 @@ final class Memory {
     enum Change: Sendable { case add(String, line: String, title: String?, about: String?), swap(String, old: String, new: String?), remove(String) }
 
     /// Always told to Orion in full. The others are listed, and it opens them when it needs them.
-    static let rules = "rules"
+    nonisolated static let rules = "rules"
     static let always = [rules, "about"]
 
     private(set) var notes: [Note] = []
