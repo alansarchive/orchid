@@ -68,7 +68,7 @@ extension OrchidData {
                    OrchidTask(title: "Send the budget to the team", area: "work", minutes: 30, day: t - 1, doneAt: Day.moment(t - 1, 900))]
         // A long list, with every kind of button and name.
         if ProcessInfo.processInfo.arguments.contains("-full") {
-            let names = ["Ask the financial aid office about the tuition refund", "Extra information for the application (1500 characters)", "Results", "https://example.com/a/very/long/link/without/any/spaces/in/it"]
+            let names = ["Ask the garden centre about the delivery of the apple trees", "Extra information for the bird survey (1500 characters)", "Results", "https://example.com/a/very/long/link/without/any/spaces/in/it"]
             for i in 0..<60 { d.tasks.append(OrchidTask(title: names[i % 4], area: ["work", "school", "personal"][i % 3], minutes: [90, 0, 105][i % 3], day: i % 4 == 2 ? nil : t - 1 + i % 3, due: i % 2 == 0 ? t - 1 : nil, start: i % 4 == 0 ? 1290 : nil)) }
         }
         return d
