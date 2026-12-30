@@ -8,8 +8,8 @@ struct RootView: View {
         ZStack(alignment: .topLeading) {
             WindowGlass().ignoresSafeArea()
             Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, panel: model.panelShown, width: model.panelWidth, view: model.view, month: model.month, day: model.dayOpen)
-            if model.place == .back { BackPage(model: model).padding(EdgeInsets(top: Theme.gap, leading: model.sidebarShown ? Theme.sidebar : Theme.gap, bottom: Theme.gap, trailing: Theme.gap)).transition(.opacity) }
-            if model.place == .ahead { AheadPage(model: model).padding(EdgeInsets(top: Theme.gap, leading: model.sidebarShown ? Theme.sidebar : Theme.gap, bottom: Theme.gap, trailing: Theme.gap)).transition(.opacity) }
+            if model.place == .back { PageRoom(sidebar: model.sidebarShown) { BackPage(model: model) }.transition(.opacity) }
+            if model.place == .ahead { PageRoom(sidebar: model.sidebarShown) { AheadPage(model: model) }.transition(.opacity) }
             if !model.sidebarShown { SidebarEdge(model: model) }
             if model.ahead.looking != nil { LookAhead(model: model).transition(.opacity).zIndex(9) }
             if model.helpShown { HelpCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
@@ -39,6 +39,25 @@ struct RootView: View {
         .background(Color.clear.alert("Updates", isPresented: Binding(get: { model.updater.word != nil }, set: { if !$0 { model.updater.word = nil } })) {
             Button("OK") { model.updater.word = nil }
         } message: { Text(model.updater.word ?? "") })
+    }
+}
+
+/// Holds Back or Ahead beside the sidebar. The page is only moved during the slide, at its full width,
+/// and laid out again once: at the start when it gets wider, at the end when it gets narrower.
+struct PageRoom<Page: View>: View {
+    let sidebar: Bool
+    @ViewBuilder let page: Page
+    @State private var tight: Bool?
+    var body: some View {
+        page
+            .padding(EdgeInsets(top: Theme.gap, leading: Theme.gap, bottom: Theme.gap, trailing: Theme.gap + (tight ?? sidebar ? Theme.sidebar - Theme.gap : 0)))
+            .transaction(value: tight) { $0.animation = nil }
+            .geometryGroup()
+            .offset(x: sidebar ? Theme.sidebar - Theme.gap : 0)
+            .task(id: sidebar) {
+                if sidebar { try? await Task.sleep(for: .milliseconds(300)); if Task.isCancelled { return } }
+                if tight != sidebar { tight = sidebar }
+            }
     }
 }
 
