@@ -248,8 +248,12 @@ final class GoogleSource: CalendarSource, @unchecked Sendable {
         var b: [String: Any] = [:]
         if was?.title != d.title { b["summary"] = d.title }
         if was == nil ? !d.location.isEmpty : was!.location != d.location { b["location"] = d.location }
-        let notes = d.url.isEmpty ? d.notes : [d.notes, d.url].filter { !$0.isEmpty }.joined(separator: "\n")
-        if was == nil ? !notes.isEmpty : was!.notes != notes { b["description"] = notes }
+        var notes = d.url.isEmpty ? d.notes : [d.notes, d.url].filter { !$0.isEmpty }.joined(separator: "\n")
+        if was == nil ? !notes.isEmpty : was!.notes != notes {
+            // The notes go back as plain words, so a call's address that was behind one of them is written out.
+            if !d.linked.isEmpty, !notes.contains(d.linked) { notes += (notes.isEmpty ? "" : "\n") + d.linked }
+            b["description"] = notes
+        }
         if was == nil || was!.start != d.start || was!.end != d.end || was!.allDay != d.allDay || was!.savedZone != d.savedZone { times(d, into: &b) }
         if was == nil ? !d.guests.isEmpty : was!.guests != d.guests {
             b["attendees"] = d.guests.map { g -> [String: Any] in

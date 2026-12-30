@@ -152,4 +152,38 @@ final class OrchidUITests: XCTestCase {
         }
         launch(tasks: false, ["-wide", "700", "-high", "420"]); sleep(3); key("3"); sleep(1); app.buttons["Months"].click(); sleep(1); shot("m-low")
     }
+    /// The four hour heights in every view and size, on the way between them, and mixed with everything else that moves.
+    func test10Levels() {
+        for (wide, high, tasks) in [(1000, 700, false), (1000, 620, true), (735, 620, true), (560, 620, false), (735, 420, false)] {
+            launch(tasks: tasks, side: wide == 1000, ["-quiet", "YES", "-short", "YES", "-soon", "YES", "-asis", "YES", "-clock", "840", "-wide", "\(wide)", "-high", "\(high)", "-panelWidth", "<real>240</real>"]); sleep(3)
+            let n = "h-\(wide)-\(high)"; at(0.4, 0.5).hover()
+            shot(n + "-1"); key("=", .command); sleep(1); shot(n + "-0")
+            key("-", .command); sleep(1); key("-", .command); usleep(60_000); shot(n + "-moving"); sleep(1); shot(n + "-2"); key("-", .command); sleep(1); shot(n + "-3"); key("-", .command); sleep(1)
+            at(0.4, 0.5).hover(); key(" "); sleep(1); shot(n + "-3-day"); key("=", .command); key("=", .command); sleep(1); shot(n + "-1-day"); key(" "); usleep(120_000); shot(n + "-day-closing"); sleep(1); shot(n + "-1-after")
+        }
+        // Everything at once, quickly, at the lowest height and back.
+        launch(tasks: false, ["-asis", "YES", "-clock", "840", "-wide", "1000"]); sleep(3); at(0.5, 0.5).hover()
+        for i in 0..<6 { key(i % 2 == 0 ? "-" : "=", .command); key("s"); key("s", .command); if i % 3 == 0 { shot("h-mix-\(i)") }; key(i % 2 == 0 ? "-" : "="  , .command); key("]"); key("t") }
+        sleep(1); shot("h-mix-rest")
+        for _ in 0..<5 { key("-", .command) }; sleep(1); shot("h-busy-3"); key("m"); sleep(1); shot("h-busy-3-month"); key("w"); sleep(1); shot("h-busy-3-week")
+        // Making, moving and pulling at the lowest height.
+        launch(tasks: false, ["-quiet", "YES", "-asis", "YES", "-clock", "840", "-wide", "1000", "-high", "700"]); sleep(3); for _ in 0..<3 { key("-", .command) }; sleep(1)
+        at(0.45, 0.72).press(forDuration: 0.1, thenDragTo: at(0.45, 0.80)); sleep(1); shot("h-3-drawn"); app.typeKey(.escape, modifierFlags: []); sleep(1); key("=", .command); sleep(1); shot("h-2-after-esc")
+        // Scrolling sideways and up and down by the test's own wheel, and up to the very top and bottom.
+        at(0.5, 0.5).scroll(byDeltaX: 0, deltaY: 3000); sleep(1); shot("h-top"); at(0.5, 0.5).scroll(byDeltaX: 0, deltaY: -6000); sleep(1); shot("h-bottom")
+        at(0.5, 0.5).scroll(byDeltaX: -300, deltaY: 0); sleep(2); shot("h-side")
+        // A slow pan and its rest, at the lowest height.
+        launch(tasks: false, ["-film", "swipe", "-asis", "YES", "-wide", "1000"]); sleep(3); for _ in 0..<3 { key("-", .command) }; sleep(4); for i in 0..<8 { shot("h-pan-\(i)"); usleep(500_000) }; sleep(5); shot("h-pan-rest")
+    }
+    func test11Fixes() {
+        for wide in [1000, 560] { launch(tasks: false, ["-soon", "YES", "-clock", "900", "-wide", "\(wide)", "-state", "present"]); sleep(4); shot("p-\(wide)"); print("FIELD present \(wide): \(app.buttons["Join Zoom"].exists)"); at(0.5, 0.95).click(); sleep(1); shot("p-\(wide)-tasks") }
+        launch(tasks: false, ["-fakeGoogle", "YES", "-quiet", "YES", "-clock", "900", "-defaultCalendar", "google|me@example.com|me@example.com", "-wide", "735", "-panelWidth", "<real>240</real>"]); sleep(4)
+        at(0.4, 0.60).press(forDuration: 0.1, thenDragTo: at(0.4, 0.68)); sleep(1); app.typeText("Planning the spring programme"); app.textFields["Add guests"].click(); app.typeText("sam@example.com"); app.typeKey(.return, modifierFlags: []); sleep(1)
+        app.buttons["Add Google Meet?"].click(); sleep(1); app.buttons["Repeat"].firstMatch.click(); sleep(1); app.menuItems["Every week"].click(); sleep(1); shot("f-240-new")
+        app.buttons["Repeat"].firstMatch.exists ? () : app.buttons["Every week"].firstMatch.click(); sleep(1); if app.menuItems["Never"].exists { app.menuItems["Never"].click() } else { shot("f-240-repeat-menu"); app.menuItems.matching(NSPredicate(format: "title BEGINSWITH 'Does'")).firstMatch.click() }; sleep(1)
+        app.buttons["Add event"].firstMatch.click(); sleep(1); app.windows.buttons["Save without emailing"].firstMatch.click(); sleep(6); shot("f-240-link-pill"); print("FIELD link pill: \(app.buttons["Copy link"].exists)")
+        let e = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Planning the spring'")).firstMatch
+        e.click(); sleep(1); shot("f-240-reopened"); app.buttons["Add a reminder"].firstMatch.click(); sleep(1); app.menuItems["10 minutes before"].click(); sleep(1); app.buttons["Save"].firstMatch.click(); sleep(1); shot("f-240-reminder")
+        print("FIELD asks after a reminder: \(app.windows.buttons["Send email"].firstMatch.exists)")
+    }
 }

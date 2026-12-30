@@ -53,6 +53,9 @@ struct OrchidCommands: Commands {
             Button("Month") { model.show(.month) }
             Button("Today") { model.goToday() }
             Divider()
+            Button("Taller Hours") { model.changeHours(-1) }.keyboardShortcut("+").disabled(!model.canChangeHours || model.hourLevel == 0)
+            Button("Shorter Hours") { model.changeHours(1) }.keyboardShortcut("-").disabled(!model.canChangeHours || model.hourLevel == GridMetrics.levels.count - 1)
+            Divider()
             Button("Present") { model.present() }
             Button("Join Video Call") { model.joinNext() }.keyboardShortcut("j")
             Divider()

@@ -44,7 +44,8 @@ import UserNotifications
         guard !DemoCalendarSource.isOn else { return }
         let list = Self.list(events, calendars, from: Date())
         // Asked for the first time only once there's something to say.
-        guard list != planned, !(planned == nil && list.isEmpty) else { return }
+        guard list != planned else { return }
+        if planned == nil, list.isEmpty { UNUserNotificationCenter.current().removeAllPendingNotificationRequests(); return }
         planned = list
         work?.cancel()
         work = Task {

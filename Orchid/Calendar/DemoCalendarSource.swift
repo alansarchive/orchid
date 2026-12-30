@@ -28,6 +28,10 @@ final class DemoCalendarSource: CalendarSource {
         if ProcessInfo.processInfo.arguments.contains("-soon") {
             drafts.append(EventDraft(eventID: "soon", title: "Weekly check-in", calendarID: "b", start: Day.moment(Day.today, soon), end: Day.moment(Day.today, soon + 45), notes: "Join here: https://us02web.zoom.us/j/1234567890?pwd=abc."))
         }
+        if ProcessInfo.processInfo.arguments.contains("-short") {
+            for (i, m) in [10, 15, 15, 20, 25, 30, 45, 15].enumerated() { let a = 600 + i * 45; add("a", Day.weekday(Day.today), a, a + m, "Short one of \(m) minutes"); add("b", 5, 600 + i * 15, 615 + i * 15, "Back to back \(i + 1)") }
+        }
+        if ProcessInfo.processInfo.arguments.contains("-during") { drafts.append(EventDraft(eventID: "during", title: "Planning", calendarID: "a", start: Day.moment(Day.today, soon - 60), end: Day.moment(Day.today, soon + 40))) }
         // Full days, for measuring.
         if ProcessInfo.processInfo.arguments.contains("-busy") {
             for d in -70..<120 { for i in 0..<10 { let a = 510 + i * 75; add(i % 2 == 0 ? "a" : "b", d, a, a + (i % 3 == 0 ? 110 : 60), "Meeting \(i + 1) about a longer subject") } }
@@ -80,7 +84,7 @@ extension OrchidData {
                    OrchidTask(title: "Send the budget to the team", area: "work", minutes: 30, day: t - 1, doneAt: Day.moment(t - 1, 900))]
         // A long list, with every kind of button and name.
         if ProcessInfo.processInfo.arguments.contains("-full") {
-            let names = ["Ask the financial aid office about the tuition refund", "Extra information for the application (1500 characters)", "Results", "https://example.com/a/very/long/link/without/any/spaces/in/it"]
+            let names = ["Ask the garden centre about the delivery of the apple trees", "Extra information for the bird survey (1500 characters)", "Results", "https://example.com/a/very/long/link/without/any/spaces/in/it"]
             for i in 0..<60 { d.tasks.append(OrchidTask(title: names[i % 4], area: ["work", "school", "personal"][i % 3], minutes: [90, 0, 105][i % 3], day: i % 4 == 2 ? nil : t - 1 + i % 3, due: i % 2 == 0 ? t - 1 : nil, start: i % 4 == 0 ? 1290 : nil)) }
         }
         return d

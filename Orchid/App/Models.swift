@@ -208,6 +208,11 @@ struct EventDraft: Hashable {
     var shownZone: String?
     var savedZone: String { shownZone ?? zone ?? TimeZone.current.identifier }
     var inGoogle: Bool { calendarID.hasPrefix(GoogleSource.prefix) }
+    func onlyMineDiffers(from old: EventDraft) -> Bool {
+        var a = self
+        a.alerts = old.alerts; a.mailAlerts = old.mailAlerts; a.busy = old.busy; a.visibility = old.visibility; a.shownZone = old.shownZone; a.notify = old.notify
+        return a == old && savedZone == old.savedZone
+    }
     var hasOthers: Bool { guests.contains { !$0.me } }
     var isNew: Bool { eventID == nil }
 
