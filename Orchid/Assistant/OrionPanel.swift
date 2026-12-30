@@ -15,7 +15,7 @@ extension AppModel {
         // In a small window it lies over the calendar, and there's no room for it beside a page.
         if chatFloats { place = .now }
         slide { sidebarPeek = false; sidebarShown = true; chatShown = true }
-        orion.open(store)
+        orion.open(self)
     }
     func closeChat() {
         slide { chatShown = false }
@@ -58,6 +58,7 @@ struct OrionPanel: View {
                     ForEach(orion.chats.reversed().prefix(30)) { c in
                         Button { orion.switchTo(c) } label: { Text(c.title); Text(c.messages.last?.at.formatted(date: .abbreviated, time: .shortened) ?? "") }
                     }
+                    if !orion.chat.messages.isEmpty { Divider(); Button("Delete this chat", role: .destructive) { orion.delete(orion.chat) } }
                 } label: { Image(systemName: "clock").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.mute).frame(width: 30, height: 30).contentShape(.circle) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Earlier chats").accessibilityLabel("Earlier chats")
             }
@@ -71,7 +72,7 @@ struct OrionPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             Spacer()
             Text("What’s on your mind?").font(Theme.text(18, .semibold)).foregroundStyle(.white)
-            Text("Orion sees your calendar and tasks, and can read your mail, files, meetings, contacts and Craft.").foregroundStyle(Color.mute).fixedSize(horizontal: false, vertical: true)
+            Text("Orion sees your calendar and tasks, drafts changes for you to accept, and can read your mail, files, meetings, contacts and Craft.").foregroundStyle(Color.mute).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.horizontal, 14).padding(.bottom, 14)
     }
@@ -81,7 +82,10 @@ struct OrionPanel: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if from > 0 { Button("Show \(from) earlier") { all = true }.buttonStyle(.plain).foregroundStyle(Color.sky).frame(maxWidth: .infinity) }
-                ForEach(list[from...]) { MessageView(message: $0).equatable() }
+                ForEach(list[from...]) { m in
+                    if m.mine || !m.text.isEmpty || m.stopped { MessageView(message: m).equatable() }
+                    if let d = m.drafts, !d.isEmpty { DraftCard(model: model, list: d, newest: m.id == list.last { $0.drafts?.contains { $0.state == .waiting } == true }?.id) }
+                }
                 if orion.busy, !orion.doing.isEmpty { Doing(text: orion.doing) }
             }
             .padding(.horizontal, 14).padding(.vertical, 10)

@@ -288,14 +288,14 @@ final class BlockCard: CALayer {
     func dress(_ b: Block) {
         block = b
         let color = NSColor(hex: b.color)
-        strip.isHidden = true; dashes.isHidden = !b.isRoutine
+        strip.isHidden = true; dashes.isHidden = !b.isRoutine && b.mark != .coming; opacity = b.mark == .going ? 0.4 : 1
         switch b.kind {
         case .routine: backgroundColor = color.mixed(0.22, over: Theme.window).cgColor
         case .event(let e):
             let a = e.cancelled ? 0.55 : 1
             backgroundColor = NSColor(hex: e.repeats ? "#c8d4e2" : "#f4f8fc").withAlphaComponent(a).cgColor
             strip.isHidden = false; strip.backgroundColor = color.withAlphaComponent(a).cgColor
-        case .draft: backgroundColor = color.cgColor
+        case .draft: backgroundColor = color.withAlphaComponent(b.mark == .coming ? 0.3 : 1).cgColor
         case .task(let t): backgroundColor = color.mixed(0.82, over: Theme.window).withAlphaComponent(t.isDone ? 0.55 : 1).cgColor
         }
     }
@@ -346,6 +346,13 @@ final class BlockCard: CALayer {
                     color.withAlphaComponent(0.85).setStroke(); p.stroke()
                 }
             case .event(let e): alpha = e.cancelled ? 0.55 : 1; ink = Theme.window; inset += 4
+            case .draft where b.mark == .coming:
+                ink = .white
+                edge = Painting.surface(size, scale) { s in
+                    let p = NSBezierPath(roundedRect: NSRect(origin: .zero, size: s).insetBy(dx: 0.75, dy: 0.75), xRadius: 5.5, yRadius: 5.5)
+                    p.setLineDash([4, 3], count: 2, phase: 0); p.lineWidth = 1.5
+                    color.setStroke(); p.stroke()
+                }
             case .draft: break
             case .task(let t): alpha = t.isDone ? 0.55 : 1; ink = NSColor(hex: "#06182b"); inset = big ? 34 : 22
             }
@@ -355,7 +362,7 @@ final class BlockCard: CALayer {
             style.lineBreakMode = short ? .byTruncatingTail : .byWordWrapping
             style.maximumLineHeight = line; style.minimumLineHeight = line
             var text: [NSAttributedString.Key: Any] = [.font: Theme.font(font, b.isRoutine || b.task != nil ? .semibold : .medium), .foregroundColor: ink.withAlphaComponent(alpha), .paragraphStyle: style]
-            if b.task?.isDone == true || b.event?.cancelled == true { text[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            if b.task?.isDone == true || b.event?.cancelled == true || b.mark == .going { text[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
 
             let room = size.width - inset - 4, title = b.title as NSString
             guard room > 6 else { return Words(job: self, image: nil, size: .zero, dashes: edge) }

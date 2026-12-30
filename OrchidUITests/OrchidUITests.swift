@@ -107,6 +107,21 @@ final class OrchidUITests: XCTestCase {
         app.typeText("What does today look like?"); app.typeKey(.return, modifierFlags: [])
         let said = app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'Would you like it' OR label CONTAINS 'Would you like it'")).firstMatch
         XCTAssertTrue(said.waitForExistence(timeout: 15), "the answer comes in, and Claude was told the calendar and tasks"); shot("31-answer")
+        // Drafts: see-through until the yes, real after it, and gone again with Undo.
+        func words(_ t: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", t, t)).firstMatch }
+        app.typeText("Plan my morning"); app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(words("I put a walk first").waitForExistence(timeout: 15), "drafts are taken, and a wrong one is refused"); usleep(400_000); shot("31-drafts")
+        let all = app.buttons["Accept all 3"].firstMatch
+        XCTAssertTrue(all.exists)
+        app.typeKey(.escape, modifierFlags: []); app.typeKey("s", modifierFlags: []); sleep(1); shot("31-see-through"); app.typeKey("s", modifierFlags: []); app.typeKey("c", modifierFlags: []); sleep(1)
+        app.typeKey(.return, modifierFlags: .command)
+        XCTAssertTrue(words("✓ Added").waitForExistence(timeout: 5)); shot("31-accepted")
+        app.typeText("Tick the registrar one"); app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(words("that one is ticked").waitForExistence(timeout: 15), "ticking works straight away, and Orion knows its drafts were accepted"); shot("31-ticked")
+        app.typeKey(.escape, modifierFlags: []); usleep(400_000)
+        app.typeKey("z", modifierFlags: .command); usleep(600_000); app.typeKey("z", modifierFlags: .command); sleep(1)
+        app.typeKey("c", modifierFlags: []); sleep(1)
+        XCTAssertTrue(words("Undone").waitForExistence(timeout: 5)); shot("31-undone")
         app.typeText("fail"); app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'signed in to Claude' OR label CONTAINS 'signed in to Claude'")).firstMatch.waitForExistence(timeout: 10)); shot("32-not-signed-in")
         app.typeKey(.escape, modifierFlags: []); sleep(1); shot("33-chat-closed")

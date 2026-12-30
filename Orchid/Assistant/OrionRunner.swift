@@ -1,7 +1,7 @@
 import Foundation
 
 /// Runs the Claude Code already on this Mac, signed in as you, and talks to it line by line.
-/// It can only read. What it may use is on a list, everything else is refused, and it can't ask for more.
+/// It can only read, and draft through Orchid's own tools. What it may use is on a list, everything else is refused, and it can't ask for more.
 @MainActor
 final class OrionRunner {
     enum Event {
@@ -13,6 +13,8 @@ final class OrionRunner {
 
     private let process = Process(), input = Pipe(), output = Pipe(), errors = Pipe()
     private let tell: (Event) -> Void
+    /// Answers one of Orchid's own tools: the text, and whether it's a no.
+    private let call: (String, [String: Any]) async -> (String, Bool)
     private var ended = false
     private(set) var used = Date()
 
@@ -23,23 +25,36 @@ final class OrionRunner {
         let files = FileManager.default, home = files.homeDirectoryForCurrentUser
         let usual = [home.appending(path: ".local/bin/claude"), URL(fileURLWithPath: "/opt/homebrew/bin/claude"), URL(fileURLWithPath: "/usr/local/bin/claude")]
         if let f = usual.first(where: { files.isExecutableFile(atPath: $0.path) }) { return f }
+        // The Claude app keeps its copies a few folders down, under names that change, next to one for Linux.
         let app = home.appending(path: "Library/Application Support/Claude")
         var found: [(URL, Date)] = []
-        for top in (try? files.contentsOfDirectory(at: app, includingPropertiesForKeys: nil)) ?? [] where top.lastPathComponent.hasPrefix("claude-code") {
-            for v in (try? files.contentsOfDirectory(at: top, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
-                for end in ["claude.app/Contents/MacOS/claude", "claude"] {
-                    let f = v.appending(path: end)
-                    var folder: ObjCBool = false
-                    guard files.fileExists(atPath: f.path, isDirectory: &folder), !folder.boolValue, files.isExecutableFile(atPath: f.path) else { continue }
-                    found.append((f, (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast))
-                }
+        func look(_ folder: URL, _ deep: Int) {
+            for f in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey])) ?? [] {
+                if f.lastPathComponent == "claude.app" {
+                    let run = f.appending(path: "Contents/MacOS/claude")
+                    if isForMac(run) { found.append((run, (try? run.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)) }
+                } else if deep > 0, (try? f.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { look(f, deep - 1) }
             }
         }
+        for top in (try? files.contentsOfDirectory(at: app, includingPropertiesForKeys: nil)) ?? [] where top.lastPathComponent.hasPrefix("claude-code") && !top.lastPathComponent.hasPrefix("claude-code-vm") { look(top, 2) }
         return found.max { $0.1 < $1.1 }?.0
     }
+    private static func isForMac(_ f: URL) -> Bool {
+        guard FileManager.default.isExecutableFile(atPath: f.path), let h = try? FileHandle(forReadingFrom: f), let d = try? h.read(upToCount: 4) else { return false }
+        return [[0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe]].contains(Array(d))
+    }
 
-    init(resume: String?, tell: @escaping (Event) -> Void) throws {
-        self.tell = tell
+    /// Claude Code keeps its own record of each conversation. It goes when the chat goes.
+    static func forget(_ session: String) {
+        guard !DemoCalendarSource.isOn, UUID(uuidString: session) != nil else { return }
+        let files = FileManager.default, all = files.homeDirectoryForCurrentUser.appending(path: ".claude/projects")
+        for p in (try? files.contentsOfDirectory(at: all, includingPropertiesForKeys: nil)) ?? [] {
+            for n in [session + ".jsonl", session] where files.fileExists(atPath: p.appending(path: n).path) { try? files.removeItem(at: p.appending(path: n)) }
+        }
+    }
+
+    init(resume: String?, call: @escaping (String, [String: Any]) async -> (String, Bool), tell: @escaping (Event) -> Void) throws {
+        self.tell = tell; self.call = call
         guard let claude = Self.find() else { throw CalendarProblem("Orion needs the Claude app or Claude Code on this Mac.") }
         // Writing to a program that has just quit would otherwise take Orchid down with it.
         signal(SIGPIPE, SIG_IGN)
@@ -54,6 +69,8 @@ final class OrionRunner {
                  "--restricted", "--setting-sources", "", "--permission-mode", "dontAsk", "--permission-prompts", "none", "--disable-slash-commands",
                  "--tools", OrionTools.own.joined(separator: ","),
                  "--allowedTools", OrionTools.allowed.joined(separator: ","),
+                 // Orchid's own tools, answered over this same line.
+                 "--mcp-config", #"{"mcpServers":{"\#(OrionHands.server)":{"type":"sdk","name":"\#(OrionHands.server)","alwaysLoad":true}}}"#,
                  "--system-prompt", Orion.manner]
         if !OrionTools.blocked.isEmpty { a += ["--disallowedTools", OrionTools.blocked.joined(separator: ",")] }
         if let resume { a += ["--resume", resume] }
@@ -80,6 +97,7 @@ final class OrionRunner {
             if d.isEmpty { h.readabilityHandler = nil } else { said.add(d) }
         }
         try process.run()
+        try write(["type": "control_request", "request_id": UUID().uuidString, "request": ["subtype": "initialize", "sdkMcpServers": [OrionHands.server]]])
         Task { [weak self] in
             for await l in lines { self?.read(l) }
             self?.finish(said.text)
@@ -131,6 +149,27 @@ final class OrionRunner {
         if process.isRunning { process.terminate() }
     }
 
+    /// Orchid's side of the conversation about its tools.
+    private func answer(_ request: String, _ m: [String: Any]) {
+        func reply(_ body: [String: Any]) {
+            var o: [String: Any] = ["jsonrpc": "2.0", "id": m["id"] ?? 0]
+            o.merge(body) { _, b in b }
+            try? write(["type": "control_response", "response": ["subtype": "success", "request_id": request, "response": ["mcp_response": o]]])
+        }
+        let p = m["params"] as? [String: Any] ?? [:]
+        switch m["method"] as? String {
+        case "initialize": reply(["result": ["protocolVersion": p["protocolVersion"] ?? "2025-06-18", "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": OrionHands.server, "version": "1"]]])
+        case "tools/list": reply(["result": ["tools": OrionHands.tools]])
+        case "tools/call":
+            Task {
+                let (text, no) = await call(p["name"] as? String ?? "", p["arguments"] as? [String: Any] ?? [:])
+                reply(["result": ["content": [["type": "text", "text": text]], "isError": no]])
+            }
+        case let s? where s.hasPrefix("notifications/") || s == "ping": reply(["result": [String: Any]()])
+        default: reply(["error": ["code": -32601, "message": "Not something Orchid does."]])
+        }
+    }
+
     private func read(_ line: Data) {
         guard !ended, let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
         used = Date()
@@ -148,6 +187,12 @@ final class OrionRunner {
                 default: break
                 }
             }
+        case "control_request":
+            guard let id = o["request_id"] as? String, let r = o["request"] as? [String: Any] else { return }
+            guard r["subtype"] as? String == "mcp_message", r["server_name"] as? String == OrionHands.server, let m = r["message"] as? [String: Any] else {
+                try? write(["type": "control_response", "response": ["subtype": "error", "request_id": id, "error": "Orchid doesn't do that."]]); return
+            }
+            answer(id, m)
         case "result":
             let bad = o["is_error"] as? Bool == true
             tell(.done(session: o["session_id"] as? String, failed: bad ? (o["result"] as? String ?? (o["errors"] as? [String])?.first ?? "Something went wrong.") : nil))

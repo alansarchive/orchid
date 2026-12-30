@@ -185,13 +185,17 @@ final class AppModel {
     private func shown(_ day: Int) -> [CalendarEvent] {
         if onceAt != revision { onceAt = revision; once = [:] }
         if let done = once[day] { return done }
+        let out = single(events[day] ?? [])
+        once[day] = out
+        return out
+    }
+    private func single(_ list: [CalendarEvent]) -> [CalendarEvent] {
         struct Same: Hashable { let title: String, start: Int, end: Int, allDay: Bool }
         var at: [Same: Int] = [:], out: [CalendarEvent] = []
-        for e in events[day] ?? [] where !hidden.contains(e.calendarID) {
+        for e in list where !hidden.contains(e.calendarID) {
             let key = Same(title: e.title.lowercased().replacingOccurrences(of: "\u{2019}", with: "'").trimmingCharacters(in: .whitespaces), start: e.start, end: e.end, allDay: e.allDay)
             if let i = at[key], out[i].calendarID != e.calendarID { if e.editable, !out[i].editable { out[i] = e } } else { at[key] = out.count; out.append(e) }
         }
-        once[day] = out
         return out
     }
     @ObservationIgnored private var once: [Int: [CalendarEvent]] = [:]
@@ -235,6 +239,11 @@ final class AppModel {
 
     func blocks(_ day: Int) -> [Block] {
         var list = real(day)
+        // What Orion drafted, see-through until you say yes.
+        for p in orion.waiting {
+            for i in list.indices where p.takes(list[i]) { list[i].mark = .going }
+            if let g = p.ghost(day, color: p.kind.isEvent ? calendarColor(p.calendar ?? p.home ?? "") : area(p.area ?? "misc").color) { list.append(g) }
+        }
         // The event being made shows as a block straight away.
         if let draft, draft.isNew, !draft.allDay {
             let at = Day.split(draft.start)
@@ -389,6 +398,7 @@ final class AppModel {
     /// Opens a block in the right panel, finishing whatever was open there first.
     func open(_ block: Block?) {
         if let block, block.id == detail?.id { return }
+        if block?.mark == .coming { openChat(); return }
         finishEditing()
         guard question == nil else { return }
         slide { detail = block; draft = block?.event?.details }
@@ -555,7 +565,11 @@ final class AppModel {
     /// False when there's nothing to wait for or to ask.
     var hasUnfinished: Bool { finishEditing(); return asksYou || isSaving }
 
-    enum Reverse { case save(EventDraft), delete(EventDraft), keep(OrchidTask) }
+    enum Reverse {
+        case save(EventDraft), delete(EventDraft), keep(OrchidTask), task(OrchidTask), unmake(UUID)
+        /// Everything one yes to Orion did, taken back together.
+        indirect case many([Reverse], [UUID])
+    }
     @ObservationIgnored private var undos: [Reverse] = []
     private(set) var undoName: String?
     private func remember(_ name: String, _ make: () -> Reverse) { undos.append(make()); undoName = name }
@@ -571,14 +585,139 @@ final class AppModel {
         Task {
             defer { saving -= 1 }
             do {
-                switch last {
-                case .save(let d): _ = try await source.save(d, scope: .this)
-                case .delete(let d): try await source.delete(d, scope: .this)
-                case .keep: break
-                }
+                try await reverse(last)
             } catch { problem = "That couldn't be undone. " + error.localizedDescription }
             reload()
         }
+    }
+
+    private func reverse(_ r: Reverse) async throws {
+        switch r {
+        case .save(let d): _ = try await source.save(d, scope: .this)
+        case .delete(let d): try await source.delete(d, scope: .this)
+        case .keep(let t):
+            data.tasks.append(t)
+            if let id = t.craft { send(id, [.state(t.isDone ? "done" : "todo")]) }
+        case .task(let t):
+            change(t.id) { $0.day = t.day; $0.start = t.start; $0.due = t.due; $0.minutes = t.minutes; $0.doneAt = t.doneAt }
+            if asking?.id == t.id { asking = nil }
+        case .unmake(let id):
+            let craftID = data.tasks.first { $0.id == id }?.craft
+            deleteTask(id)
+            if let craftID { send(craftID, [.state("canceled")]) }
+        case .many(let all, let drafts):
+            var bad: Error?
+            for b in all.reversed() { do { try await reverse(b) } catch { bad = error } }
+            if let bad { throw bad }
+            orion.undone(drafts, self)
+        }
+    }
+
+    // MARK: What Orion drafted
+
+    /// Paints the calendar again when the drafts change.
+    func drafted() { revision += 1 }
+    /// The events on any days, also ones that aren't loaded.
+    func lookUp(_ days: ClosedRange<Int>) async -> [CalendarEvent] {
+        guard access == .allowed else { return [] }
+        return single(await source.events(days: days)).sorted { ($0.day, $0.start, $0.title) < ($1.day, $1.start, $1.title) }
+    }
+
+    /// Makes drafts real, after your yes. Each one is checked against what's there now, and guests are never emailed without asking.
+    func carryOut(_ list: [Proposal]) async -> [UUID: Proposal.Outcome] {
+        var out: [UUID: Proposal.Outcome] = [:]
+        finishEditing()
+        guard !asksYou else { return Dictionary(list.map { ($0.id, .waiting) }, uniquingKeysWith: { a, _ in a }) }
+
+        var steps: [(p: Proposal, old: EventDraft?, new: EventDraft?)] = []
+        for p in list where p.kind.isEvent {
+            var old: EventDraft?
+            if p.kind != .addEvent {
+                guard let was = p.wasStart else { out[p.id] = .failed("Orchid can't tell which event this was."); continue }
+                let day = Day.split(was).day
+                old = await lookUp((day - 1)...(day + 1)).first { $0.editable && $0.details.eventID == p.target && p.matches($0.details) }?.details
+                guard old != nil else { out[p.id] = .failed("This event was changed or moved since. Ask Orion again."); continue }
+            }
+            let new = p.kind == .removeEvent ? nil : p.applied(to: old)
+            guard new != nil || p.kind == .removeEvent else { out[p.id] = .failed("Something is missing from this draft."); continue }
+            steps.append((p, old, new))
+        }
+        let reached = steps.filter { s in [s.old, s.new].contains { $0.map { $0.inGoogle && $0.hasOthers } ?? false } }
+        var notify = false
+        if !reached.isEmpty {
+            let title = reached.count > 1 ? "Email the guests about these \(reached.count) changes?" : reached[0].new == nil ? "Email your guests that this is cancelled?" : reached[0].old == nil ? "Email the invitation to your guests?" : "Email your guests about this change?"
+            let answer: Bool? = await withCheckedContinuation { c in ask(MailQuestion(title: title) { c.resume(returning: $0) }) }
+            guard let answer else { return Dictionary(list.map { ($0.id, .waiting) }, uniquingKeysWith: { a, _ in a }) }
+            notify = answer
+        }
+
+        var backs: [Reverse] = [], undoable: [UUID] = []
+        saving += 1
+        defer { saving -= 1 }
+        for (p, old, new) in steps {
+            do {
+                var back: Reverse?
+                if var new {
+                    new.notify = notify
+                    if p.reach == .this { place(new, was: old) }
+                    let id = try await source.save(new, scope: p.reach)
+                    if !new.hasOthers, old?.hasOthers != true {
+                        if var was = old {
+                            if p.reach == .this, was.repeats == .never, new.repeats == .never { was.eventID = id; was.originalStart = new.start; was.cameFrom = new.calendarID; back = .save(was) }
+                        } else { new.eventID = id; new.originalStart = new.start; new.cameFrom = new.calendarID; back = .delete(new) }
+                    }
+                } else if var old {
+                    old.notify = notify
+                    if p.reach == .this { for day in events.keys { events[day]?.removeAll { $0.details.eventID == old.eventID && $0.details.originalStart == old.originalStart } }; revision += 1 }
+                    try await source.delete(old, scope: p.reach)
+                    if old.repeats == .never, old.guests.isEmpty { var was = old; was.eventID = nil; was.originalStart = nil; was.cameFrom = nil; back = .save(was) }
+                }
+                if let back { backs.append(back); undoable.append(p.id) }
+                out[p.id] = .done(note: back == nil ? "⌘Z can't undo this one." : nil)
+            } catch { out[p.id] = .failed(error.localizedDescription) }
+        }
+        for p in list where !p.kind.isEvent {
+            do {
+                let back = try await carryOutTask(p)
+                if let back { backs.append(back); undoable.append(p.id) }
+                out[p.id] = .done(note: back == nil ? "⌘Z can't undo this one." : nil)
+            } catch { out[p.id] = .failed(error.localizedDescription) }
+        }
+        if !backs.isEmpty { remember(backs.count == 1 ? "Undo Orion's change" : "Undo Orion's changes") { .many(backs, undoable) } }
+        if !steps.isEmpty { reload() }
+        return out
+    }
+
+    private func carryOutTask(_ p: Proposal) async throws -> Reverse? {
+        if p.kind == .addTask {
+            guard craft.ready else {
+                let t = OrchidTask(title: p.title, area: p.area ?? "misc", minutes: p.minutes ?? 0, day: p.day, due: p.due, start: p.at)
+                data.tasks.append(t); noteMoves()
+                return .unmake(t.id)
+            }
+            let (id, items) = try await craft.add(p.title, minutes: p.minutes ?? 0, day: p.day, due: p.due)
+            craftRead = Date()
+            await take(items)
+            guard let t = data.tasks.first(where: { $0.craft == id }) else { return nil }
+            if let at = p.at { change(t.id) { $0.start = at } }
+            return .unmake(t.id)
+        }
+        guard let t = data.tasks.first(where: { $0.key == p.target }) else { throw CalendarProblem("This task isn't there any more.") }
+        if p.kind == .tickTask { if !t.isDone { toggle(t.id) }; return .task(t) }
+        guard !t.isDone, p.matches(t) else { throw CalendarProblem("This task was changed since. Ask Orion again.") }
+        if p.kind == .dropTask {
+            deleteTask(t.id)
+            if let id = t.craft { send(id, [.state("canceled")]) }
+            return .keep(t)
+        }
+        change(t.id) {
+            if let d = p.day, d != $0.day { $0.day = d; $0.start = nil }
+            if let at = p.at { $0.start = at }
+            if let n = p.minutes { $0.minutes = n }
+            if let d = p.due { $0.due = d }
+        }
+        // Craft can change a date but not take one away again.
+        return t.craft != nil && ((t.day == nil && p.day != nil) || (t.due == nil && p.due != nil)) ? nil : .task(t)
     }
 
     /// A block dropped somewhere else, or stretched, on the grid.

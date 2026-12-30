@@ -1,6 +1,7 @@
 import Foundation
 
-/// What Orion may use. Only tools on this list work: each one was picked because it reads and changes nothing.
+/// What Orion may use. Only tools on this list work. Your apps' tools were each picked because they read and change nothing;
+/// Orchid's own can draft, and only your yes makes a draft real.
 enum OrionTools {
     /// Claude's own. No files, no commands, and no opening of web pages, so nothing it read can be sent anywhere that way.
     static let own = ["WebSearch", "ToolSearch"]
@@ -13,18 +14,21 @@ enum OrionTools {
                         "list_upcoming_reminders_and_birthdays", "list_groups", "list_group_contacts", "list_tags", "list_calendar_events", "get_calendar_event", "list_attention_items", "get_attention_item_thread", "search_emails"].map { "dex_" + $0 }),
         ("Craft", "Craft", ["craft_read"]),
     ]
-    static let allowed: [String] = own + apps.flatMap { a in a.tools.map { "mcp__claude_ai_\(a.prefix)__\($0)" } }
+    static let allowed: [String] = own + OrionHands.names.map { "mcp__\(OrionHands.server)__\($0)" } + apps.flatMap { a in a.tools.map { "mcp__claude_ai_\(a.prefix)__\($0)" } }
 
     /// Every other tool Claude has shown so far. Those are taken away by name as well, so it doesn't even see them.
     static var blocked: [String] { DemoCalendarSource.isOn ? [] : UserDefaults.standard.stringArray(forKey: "orionBlocked") ?? [] }
-    static func saw(_ tools: [String]) {
-        guard !DemoCalendarSource.isOn else { return }
+    /// True when there was one it hadn't seen before.
+    static func saw(_ tools: [String]) -> Bool {
+        guard !DemoCalendarSource.isOn else { return false }
         let known = Set(blocked), more = Set(tools).subtracting(allowed).subtracting(known)
         if !more.isEmpty { UserDefaults.standard.set(known.union(more).sorted(), forKey: "orionBlocked") }
+        return !more.isEmpty
     }
 
     /// What it's doing, in words.
     static func words(_ tool: String) -> String {
+        if tool.hasPrefix("mcp__\(OrionHands.server)__") { return tool.hasSuffix("calendar") ? "Looking at your calendar" : tool.hasSuffix("tasks") ? "Looking at your tasks" : tool.hasSuffix("changes") ? "Drafting" : "Ticking it" }
         if tool == "WebSearch" || tool == "web_search" { return "Searching the web" }
         if let a = apps.first(where: { tool.hasPrefix("mcp__claude_ai_\($0.prefix)__") }) { return "Reading \(a.app)" }
         return "Looking things up"

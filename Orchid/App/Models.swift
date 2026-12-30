@@ -206,6 +206,9 @@ struct Block: Identifiable, Hashable {
     var columns = 1
     /// Whether routine and real blocks overlap here, so each side takes half.
     var shared = false
+    /// What Orion has drafted: a block that would come is see-through, one that would go is faded.
+    enum Mark: Hashable { case none, coming, going }
+    var mark = Mark.none
 
     var isRoutine: Bool { if case .routine = kind { return true } else { return false } }
     var event: CalendarEvent? { if case .event(let e) = kind { return e } else { return nil } }

@@ -3,7 +3,8 @@ import Observation
 
 /// Your Craft tasks, through the connection you make in Craft (its own link, and a key if it uses one).
 /// Craft is the record. Orchid changes four things there, and only when you do them here: done or not, the time at the
-/// end of a title, the day and the deadline. Dropping a task marks it canceled. Nothing is ever added or deleted.
+/// end of a title, the day and the deadline. Dropping a task marks it canceled. A new one is only added
+/// when you say yes to one Orion drafted. Nothing is ever deleted.
 @MainActor @Observable
 final class Craft {
     struct Item {
@@ -195,6 +196,25 @@ final class Craft {
         }
         problem = "Craft didn't keep \u{201c}\(Self.split(before.markdown).title)\u{201d} quite as asked. Orchid shows what Craft has now, so please check that task there."
         return after
+    }
+
+    /// Adds a task to your Craft inbox, and gives back its id and everything as Craft now has it.
+    func add(_ title: String, minutes: Int, day: Int?, due: Int?) async throws -> (id: String, items: [Item]) {
+        let plain = title.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        guard let text = minutes > 0 ? Self.retimed(plain, minutes: minutes) : plain, !text.isEmpty else { throw CalendarProblem("That title can't be used for a Craft task.") }
+        var info: [String: Any] = [:]
+        if let day { info["scheduleDate"] = Self.text(day) }
+        if let due { info["deadlineDate"] = Self.text(due) }
+        var task: [String: Any] = ["markdown": text, "location": ["type": "inbox"]]
+        if !info.isEmpty { task["taskInfo"] = info }
+        let old = Set(try await read().map(\.id))
+        _ = try await call("/tasks", method: "POST", body: ["tasks": [task]])
+        for wait in [0.0, 2.0] {
+            if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
+            let items = try await read()
+            if let new = items.first(where: { !old.contains($0.id) && Self.split($0.markdown).title == Self.split(text).title }) { return (new.id, items) }
+        }
+        throw CalendarProblem("Craft took the task, but it isn't showing yet. Look in your Craft inbox before trying again.")
     }
 
     /// Never goes along to another address, so the key can't either.
