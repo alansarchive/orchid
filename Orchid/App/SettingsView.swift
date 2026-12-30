@@ -39,7 +39,9 @@ struct AccountsView: View {
     @Bindable var accounts: GoogleAccounts
     let people: People
     let craft: Craft
-    @State private var craftLink = "", craftKey = "", connecting = false
+    @State private var craftLink = ""
+    @State private var craftKey = ""
+    @State private var connecting = false
     private func connect() {
         guard !craftLink.isEmpty, !connecting else { return }
         connecting = true

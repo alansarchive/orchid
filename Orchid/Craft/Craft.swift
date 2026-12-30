@@ -17,7 +17,8 @@ final class Craft {
     private(set) var count: Int?
     var problem: String?
     var onChange: () -> Void = {}
-    @ObservationIgnored private var base = "", key = ""
+    @ObservationIgnored private var base = ""
+    @ObservationIgnored private var key = ""
     private static let linkName = "craft.link", keyName = "craft.key"
 
     init() {
