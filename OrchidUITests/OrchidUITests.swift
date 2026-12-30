@@ -202,6 +202,10 @@ final class OrchidUITests: XCTestCase {
 
     func test9Ahead() {
         app.typeKey("3", modifierFlags: []); sleep(1); shot("50-ahead")
+        app.buttons["Months"].click(); sleep(1); shot("56-months")
+        app.buttons["Zoom out"].firstMatch.exists ? app.buttons["Zoom out"].firstMatch.click() : (); sleep(1); shot("57-months-out")
+        app.typeKey(.escape, modifierFlags: []); sleep(1)
+        XCTAssertTrue(app.buttons["ahead-work"].exists, "Esc goes back to the areas")
         app.buttons["ahead-work"].click(); sleep(1); shot("51-ahead-work")
         XCTAssertTrue(app.buttons["All areas"].exists)
         app.typeKey(.rightArrow, modifierFlags: []); sleep(1); shot("52-ahead-school")

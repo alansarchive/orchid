@@ -693,7 +693,7 @@ final class AppModel {
         case 53 where place == .back && !helpShown: place = .now; return true
         case 123 where place == .back: moveBack(-1); return true
         case 124 where place == .back: moveBack(1); return true
-        case 53 where place == .ahead && !helpShown: if ahead.area != nil { ahead.area = nil } else { place = .now }; return true
+        case 53 where place == .ahead && !helpShown: if ahead.area != nil { ahead.area = nil } else if ahead.months { ahead.months = false } else { place = .now }; return true
         case 123 where place == .ahead: ahead.step(-1, self); return true
         case 124 where place == .ahead: ahead.step(1, self); return true
         case 125, 126, 51, 117, 36: if place != .now { return false }

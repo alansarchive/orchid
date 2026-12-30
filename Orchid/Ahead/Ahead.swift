@@ -15,6 +15,10 @@ final class Ahead {
     /// A look ahead that's going on, and which question it's at.
     var looking: String?
     var question = 0
+    /// The months instead of the areas, how wide a day is there, and a count that goes up to bring today back.
+    var months = false, zoom: CGFloat = 7, back = 0
+    @ObservationIgnored private(set) lazy var lanes: [Lane] = DemoCalendarSource.isOn ? Lane.demo : Store().load("months", or: [])
+    func zoom(_ by: CGFloat) { zoom = min(24, max(2.5, zoom * by)) }
     @ObservationIgnored private var asked = Date.distantPast
 
     static let everything = Area(key: "all", name: "Everything together", color: "#ffffff", task: false)
