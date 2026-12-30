@@ -28,7 +28,9 @@ final class Dictation {
     @ObservationIgnored private var checker: NameCheck?
     @ObservationIgnored private var used = Date.distantPast
     /// What was in the field before, where the sound after it begins, and what was put there last.
-    @ObservationIgnored private var before = "", start = 0, shown = ""
+    @ObservationIgnored private var before = ""
+    @ObservationIgnored private var start = 0
+    @ObservationIgnored private var shown = ""
     /// The words as they were before you could change them, to learn from what you change.
     @ObservationIgnored private var heard = ""
     @ObservationIgnored private var unfixed = ""
@@ -126,8 +128,10 @@ final class Dictation {
         let step = Ears.rate / 20, wide = Ears.rate / 4, end = s.count - Ears.rate, from = max(Ears.rate * 4, s.count - Ears.rate * 6)
         return stride(from: from, to: max(from + 1, end - wide), by: step).min { Mic.power(s[$0..<($0 + wide)]) < Mic.power(s[$1..<($1 + wide)]) }.map { $0 + wide / 2 } ?? s.count
     }
-    private func show(_ words: String) {
+    private func show(_ heard: String) {
         guard let orion else { return }
+        // It writes "at 2.15" for a time.
+        let words = heard.replacing(/\b(at|by|until|till|from|to|before|after|around) (\d{1,2})\.([0-5]\d)\b(?!\.?\d|%)/) { "\($0.1) \($0.2):\($0.3)" }
         let gap = before.isEmpty || words.isEmpty || before.last?.isWhitespace == true ? "" : " "
         shown = before + gap + words
         orion.typed = shown
