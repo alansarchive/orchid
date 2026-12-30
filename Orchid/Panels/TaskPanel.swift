@@ -30,7 +30,8 @@ struct TaskPanel: View {
             if focusDay >= today { FreeLine(model: model, day: focusDay).padding(.top, 9) }
 
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                // Not a lazy stack: that one can go on measuring its rows forever when many change at once. Long lists come a piece at a time instead.
+                VStack(alignment: .leading, spacing: 0) {
                     if model.filter == .today {
                         // One list, in the order of the day.
                         rows("today", open.filter(isToday).sorted { ($0.start ?? .max, $0.title) < ($1.start ?? .max, $1.title) })
@@ -61,8 +62,7 @@ struct TaskPanel: View {
     }
 
     /// The same task can be in two lists, so each row is known by its list as well.
-    private struct Listed: Identifiable { let id: String, task: OrchidTask }
-    private func rows(_ list: String, _ tasks: [OrchidTask]) -> some View { ForEach(tasks.map { Listed(id: list + $0.id.uuidString, task: $0) }) { TaskRow(model: model, task: $0.task) } }
+    private func rows(_ list: String, _ tasks: [OrchidTask]) -> some View { RowList(model: model, name: list, tasks: tasks).id(list) }
     private func note(_ t: String) -> some View { Text(t).font(Theme.text(13)).foregroundStyle(Color.mute).fixedSize(horizontal: false, vertical: true).padding(12) }
 
     private func fold(_ key: String) -> Binding<Bool> {
@@ -118,7 +118,24 @@ private struct ListHead: View {
     }
 }
 
-/// An area's name and its tasks. They aren't in a stack of their own, so only the rows on screen are made.
+/// Rows of tasks, 30 at first and more when asked.
+private struct RowList: View {
+    let model: AppModel, name: String, tasks: [OrchidTask]
+    @State private var most = 30
+    @State private var over = false
+    private struct Listed: Identifiable { let id: String, task: OrchidTask }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(tasks.prefix(most).map { Listed(id: name + $0.id.uuidString, task: $0) }) { TaskRow(model: model, task: $0.task) }
+            if tasks.count > most {
+                Button { most += 30 } label: { Text("Show \(min(30, tasks.count - most)) more of \(tasks.count - most)").font(Theme.text(12.5, .medium)).foregroundStyle(over ? .white : Color.mute).padding(.horizontal, 32).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).contentShape(.rect) }
+                    .buttonStyle(.plain).focusable(false).onHover { over = $0 }
+            }
+        }
+    }
+}
+
+/// An area's name and its tasks.
 struct AreaSection: View {
     let model: AppModel
     let area: Area
@@ -153,7 +170,7 @@ struct AreaSection: View {
         .onHover { over = $0 }
         .padding(.top, 5)
         if open {
-            ForEach(tasks) { TaskRow(model: model, task: $0) }
+            RowList(model: model, name: area.key, tasks: tasks)
             if adding {
                 TextField("New task", text: $title).textFieldStyle(.plain).focused($typing).padding(.horizontal, 32).frame(height: 34)
                     .onSubmit { model.addTask(title, area: area.key); if title.isEmpty { adding = false }; title = "" }
