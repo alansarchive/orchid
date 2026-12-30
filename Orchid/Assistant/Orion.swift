@@ -118,7 +118,7 @@ final class Orion {
         busy = true; doing = "Thinking"
         keep()
         Task {
-            func back(_ why: String?) {
+            @MainActor func back(_ why: String?) {
                 // Nothing was asked, so what you wrote comes back.
                 guard chat.id == here else { return }
                 busy = false; doing = ""; problem = why
