@@ -288,7 +288,7 @@ struct HelpCard: View {
     let model: AppModel
     private let rows = [("Drag", "Make an event on empty time, move one, or pull its edge"), ("Click", "Open an event or task on the right"), ("Space", "Open or close the day under your mouse"),
                         ("Red line", "Click it, or press Space on it, for Present"), ("T  W  M", "Today, week, month"), ("[  ]", "Back and forward"), ("← →", "Move between days"),
-                        ("↑ ↓", "Scroll the hours"), ("S", "Tasks"), ("P", "Hide or show the plan on the selected day"), ("⌘J", "Join the video call that's on, or the next one"), ("⌘S", "Sidebar"), ("⌘Z", "Undo a calendar change"), ("Delete", "Delete the open event"), ("Esc", "Close what's open")]
+                        ("↑ ↓", "Scroll the hours"), ("Pinch", "Taller or shorter hours, in four steps. Also ⌘+ and ⌘−"), ("S", "Tasks"), ("P", "Hide or show the plan on the selected day"), ("⌘J", "Join the video call that's on, or the next one"), ("⌘S", "Sidebar"), ("⌘Z", "Undo a calendar change"), ("Delete", "Delete the open event"), ("Esc", "Close what's open")]
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text("Keyboard and mouse").font(Theme.text(16, .semibold)).padding(.bottom, 3)

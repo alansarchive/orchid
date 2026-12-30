@@ -93,15 +93,23 @@ final class DayColumn: FlippedView {
     private var scale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
     /// The hour lines, the same for every day.
-    private static var lineCache: [CGFloat: CGImage] = [:]
+    private static var lineCache: [CGSize: CGImage] = [:]
     private static func lines(_ scale: CGFloat) -> CGImage? {
-        if let l = lineCache[scale] { return l }
+        let key = CGSize(width: scale, height: GridMetrics.perMinute)
+        if let l = lineCache[key] { return l }
+        if lineCache.count > 8 { lineCache = [:] }
         let l = Painting.image(CGSize(width: 4, height: GridMetrics.height), scale) { size in
             Theme.line.setFill()
             for m in stride(from: GridMetrics.start, through: GridMetrics.end, by: 60) { NSRect(x: 0, y: GridMetrics.y(m), width: size.width, height: 1).fill() }
         }
-        lineCache[scale] = l
+        lineCache[key] = l
         return l
+    }
+
+    /// The hours got another height. What's out of view is painted when it comes near.
+    func rescale(now: Bool) {
+        CATransaction.begin(); CATransaction.setDisableActions(true); base.contents = Self.lines(scale); CATransaction.commit()
+        if now { write() } else { wantedWidth = 0 }
     }
 
     private func arrange() {
@@ -202,7 +210,8 @@ final class DayColumn: FlippedView {
 
     /// Where a block sits in a day this wide.
     static func rect(_ b: Block, _ w: CGFloat) -> NSRect {
-        let top = GridMetrics.y(b.start), h = max(19, GridMetrics.y(min(b.end, GridMetrics.end)) - top - 2)
+        // Where the hours are low, the shortest blocks are one small line.
+        let top = GridMetrics.y(b.start), h = max(GridMetrics.perMinute < 1.35 ? 12.5 : 19, GridMetrics.y(min(b.end, GridMetrics.end)) - top - 2)
         if b.isRoutine { return NSRect(x: 3, y: top, width: b.shared ? w * 0.5 - 5 : w - 7, height: h) }
         let left = b.shared ? w * 0.5 + 1 : 3, room = b.shared ? w * 0.5 - 5 : w - 7
         let each = room / CGFloat(b.columns)
@@ -263,7 +272,7 @@ final class DayColumn: FlippedView {
     }
     override func setFrameSize(_ s: NSSize) {
         super.setFrameSize(s)
-        for m in marks { m.setFrameSize(NSSize(width: s.width, height: 60)) }
+        for m in marks { m.frame = NSRect(x: 0, y: GridMetrics.y(m.minute) - 44, width: s.width, height: 60) }
         arrange()
         if let h = held, s.width >= h.width - 0.5 { held = nil; show(h.words) }
     }
@@ -294,7 +303,7 @@ final class BlockCard: CALayer {
 
     /// The Join button sits in the bottom right corner, or takes the end of a short block's line.
     static func joinRect(_ s: CGSize) -> CGRect {
-        let h = min(20, s.height - 4), w: CGFloat = min(42, s.width - 8)
+        let h = min(20, s.height - (s.height < 20 ? 1 : 4)), w: CGFloat = min(42, s.width - 8)
         return CGRect(x: s.width - w - 4, y: s.height - h - (s.height < 34 ? (s.height - h) / 2 : 4), width: w, height: h)
     }
     private static var buttons: [CGFloat: CGImage] = [:]
@@ -376,7 +385,7 @@ final class BlockCard: CALayer {
             case .task(let t): alpha = t.isDone ? 0.55 : 1; ink = NSColor(hex: "#06182b"); inset = big ? 34 : 22
             }
 
-            let font: CGFloat = big ? 14 : 12, short = size.height < 34, line = font * 1.25, pad: CGFloat = big ? 6 : 3
+            let font: CGFloat = min(big ? 14 : 12, max(9.5, size.height * 0.72)), short = size.height < 34, line = font * 1.25, pad: CGFloat = big ? 6 : 3
             let style = NSMutableParagraphStyle()
             style.lineBreakMode = short ? .byTruncatingTail : .byWordWrapping
             style.maximumLineHeight = line; style.minimumLineHeight = line
@@ -419,7 +428,7 @@ final class BlockCard: CALayer {
         }
 
         private func tick(done: Bool, ink: NSColor) {
-            let d: CGFloat = big ? 17 : 13, side: CGFloat = big ? 34 : 22
+            let d: CGFloat = min(big ? 17 : 13, size.height - 3), side: CGFloat = big ? 34 : 22
             let cy = size.height < 34 ? size.height / 2 : big ? 16 : 11
             let c = NSRect(x: (side - d) / 2, y: cy - d / 2, width: d, height: d)
             let ring = NSBezierPath(ovalIn: c)
@@ -458,11 +467,16 @@ final class HourAxis: NSView {
         bubbles = stride(from: GridMetrics.start + 60, to: GridMetrics.end, by: 60).map { m in
             let h = (m / 60) % 24
             let b = Clock.uses24 ? Bubble(m, String(format: "%02d", h), ":00") : Bubble(m, "\(h % 12 == 0 ? 12 : h % 12)", h < 12 ? " AM" : " PM")
-            b.layer.position = CGPoint(x: 5, y: GridMetrics.height - GridMetrics.y(m))
             b.layer.opacity = b.opacity(near, mini)
             layer.addSublayer(b.layer)
             return b
         }
+        CATransaction.commit()
+        place()
+    }
+    func place() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for b in bubbles { b.layer.position = CGPoint(x: 5, y: GridMetrics.height - GridMetrics.y(b.minute)); let o = b.opacity(near, mini); if b.layer.opacity != o { b.layer.opacity = o } }
         CATransaction.commit()
     }
 
@@ -488,7 +502,7 @@ final class HourAxis: NSView {
                 layer.addSublayer(l)
             }
         }
-        func opacity(_ near: Int, _ mini: Bool) -> Float { abs(minute - near) < 22 ? 0 : mini ? 0.85 : 1 }
+        func opacity(_ near: Int, _ mini: Bool) -> Float { CGFloat(abs(minute - near)) < max(22, 20 / GridMetrics.perMinute) ? 0 : mini ? 0.85 : 1 }
 
         func shrink(_ mini: Bool, _ near: Int) {
             let still = Still.on

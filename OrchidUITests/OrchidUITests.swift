@@ -12,7 +12,7 @@ final class OrchidUITests: XCTestCase {
 
     private func launch(_ more: [String] = []) {
         app = XCUIApplication()
-        app.launchArguments = ["-demo", "YES", "-tasks", "YES", "-sidebar", "YES", "-ApplePersistenceIgnoreState", "YES"] + more
+        app.launchArguments = ["-demo", "YES", "-tasks", "YES", "-sidebar", "YES", "-ApplePersistenceIgnoreState", "YES"] + (more.contains("-levels") ? [] : ["-tall", "YES"]) + more
         app.launch()
         XCTAssertTrue(window.waitForExistence(timeout: 20))
         sleep(2)
@@ -271,6 +271,28 @@ final class OrchidUITests: XCTestCase {
         at(0.85, 0.4).hover(); sleep(1); shot("82-narrowest-hover"); inside("under the mouse")
         app.buttons["Past"].firstMatch.click(); sleep(1); shot("83-narrowest-past"); inside("on Past")
         at(0.85, 0.5).scroll(byDeltaX: 0, deltaY: -600); sleep(1); shot("84-narrowest-scrolled")
+    }
+
+    /// The four heights of the hours. The other tests keep to one fixed height, because they click by place.
+    func test12Hours() {
+        launch(["-levels", "YES", "-clock", "840", "-soon", "YES"])
+        func tall() -> CGFloat { block("Team working session").frame.height }
+        at(0.45, 0.5).hover(); shot("100-day")
+        var was = tall(); XCTAssertGreaterThan(was, 100)
+        app.typeKey("-", modifierFlags: .command); usleep(100_000); shot("101-on-the-way"); sleep(1); shot("102-compact")
+        XCTAssertLessThan(tall(), was - 10); was = tall()
+        app.typeKey("-", modifierFlags: .command); sleep(1); shot("103-full")
+        XCTAssertLessThan(tall(), was - 10); was = tall()
+        app.typeKey("-", modifierFlags: .command); sleep(1); XCTAssertEqual(tall(), was, accuracy: 1, "that was the last one")
+        app.typeKey(" ", modifierFlags: []); sleep(1); shot("104-open-day")
+        app.typeKey("=", modifierFlags: .command); sleep(1); shot("105-open-day-taller"); app.typeKey(" ", modifierFlags: []); sleep(1)
+        XCTAssertGreaterThan(tall(), was + 10, "the week keeps the day's level")
+        for _ in 0..<2 { app.menuBars.menuBarItems["View"].click(); app.menuItems["Taller Hours"].click(); sleep(1) }
+        shot("106-roomy"); was = tall()
+        at(0.35, 0.5).press(forDuration: 0.1, thenDragTo: at(0.35, 0.58)); sleep(1); shot("107-drawn")
+        app.typeKey(.escape, modifierFlags: []); sleep(1)
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        corner.press(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: 0, dy: -120))); sleep(1); shot("108-lower-window")
     }
 
     /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.

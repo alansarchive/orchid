@@ -2,7 +2,7 @@ import AppKit
 
 /// The rooster at wake-up and the owl at lights-out. The owl breathes in its sleep; the mouse wakes the rooster, and makes the owl yawn.
 final class SleepMark: NSView {
-    let wake: Bool
+    let wake: Bool, minute: Int
     private let bird = CALayer(), zz = CATextLayer(), yawn = CAShapeLayer(), glow = CAShapeLayer()
     var awake = false { didSet { if awake != oldValue { act() } } }
 
@@ -60,7 +60,7 @@ final class SleepMark: NSView {
     }
 
     init(wake: Bool, minute: Int) {
-        self.wake = wake
+        self.wake = wake; self.minute = minute
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .never

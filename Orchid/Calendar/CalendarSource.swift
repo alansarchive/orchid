@@ -204,8 +204,17 @@ extension CalendarEvent {
 enum GridMetrics {
     static let start = 240          // 4 AM
     static let end = 1800           // 6 AM the next morning
-    static let perMinute: CGFloat = 1.6
-    static let height = CGFloat(end - start) * perMinute
+    /// How tall a minute is. It follows from the window's height and the level that's chosen.
+    nonisolated(unsafe) static var perMinute: CGFloat = 1.6
+    static var height: CGFloat { CGFloat(end - start) * perMinute }
+    /// The levels: how many hours fit under the date pills, and the least an hour's minute can be in a small window, so words stay readable.
+    static let levels: [(hours: CGFloat, least: CGFloat)] = [(14, 1.12), (16, 0.96), (19, 0.83), (24, 0.72)]
+    static let head: CGFloat = 48
+    static func fitting(_ height: CGFloat, level: Int) -> CGFloat {
+        if ProcessInfo.processInfo.arguments.contains("-tall") { return 1.6 }
+        let l = levels[min(max(0, level), levels.count - 1)]
+        return max(l.least, (height - head) / (l.hours * 60))
+    }
     static let axis: CGFloat = 44
     static func y(_ minute: Int) -> CGFloat { CGFloat(minute - start) * perMinute }
 }

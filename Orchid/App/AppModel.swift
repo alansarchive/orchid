@@ -709,6 +709,12 @@ final class AppModel {
 
     // The panel's edge: 240 to 480, resting at 344, closing when it's pulled well past the narrowest.
     func resizePanel(_ raw: CGFloat) { panelWidth = abs(raw - 344) < 9 ? 344 : min(480, max(240, raw)) }
+    /// How many hours of the day fit: roomy, the day from 8 to midnight, compact, or all of it.
+    var hourLevel = DemoCalendarSource.isOn ? 1 : UserDefaults.standard.object(forKey: "hourLevel") as? Int ?? 1 {
+        didSet { if !DemoCalendarSource.isOn { UserDefaults.standard.set(hourLevel, forKey: "hourLevel") }; weekGrid?.needsLayout = true; dayGrid?.needsLayout = true }
+    }
+    var canChangeHours: Bool { place == .now && view == .week && !presenting && ahead.looking == nil }
+    func changeHours(_ by: Int) { if canChangeHours { grid?.changeHours(to: hourLevel + by) } }
     func resetPanel() { slide { panelWidth = 344 } }
     func shutPanel(back width: CGFloat) {
         weekGrid?.didResize(); dayGrid?.didResize()
@@ -731,6 +737,10 @@ final class AppModel {
             close(); return true
         }
         guard NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true else { return false }
+        // Command + is on the = key, with Shift or without.
+        if event.modifierFlags.intersection([.command, .control, .option]) == .command, let k = event.charactersIgnoringModifiers, ["=", "+", "-", "_"].contains(k), canChangeHours {
+            changeHours(k == "=" || k == "+" ? -1 : 1); return true
+        }
         if NSApp.keyWindow?.firstResponder is NSText { return false }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""

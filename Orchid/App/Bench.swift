@@ -147,7 +147,8 @@ final class Bench: NSObject {
                 e.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase); e.setIntegerValueField(.scrollWheelEventMomentumPhase, value: after)
                 let on = window.convertPoint(toScreen: grid.convert(NSPoint(x: grid.bounds.midX, y: grid.bounds.midY), to: nil))
                 e.location = CGPoint(x: on.x, y: (NSScreen.screens.first?.frame.height ?? 0) - on.y)
-                e.postToPid(getpid())
+                e.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber)); e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowNumber))
+                if let n = NSEvent(cgEvent: e) { NSApp.postEvent(n, atStart: false); if phase == 1 { print("BENCH event in \(n.window == nil ? "no" : "the") window at \(n.locationInWindow)") } }
                 try? await Task.sleep(for: .milliseconds(8))
             }
             for (name, x, y) in [("sideways", -12, 0), ("back", 12, 0), ("up and down", 1, -9), ("sideways, a little askew", -12, 4)] {
@@ -159,6 +160,9 @@ final class Bench: NSObject {
                 try? await Task.sleep(for: .milliseconds(2600))
                 print("BENCH trackpad \(name): \(Int(grid.across - was.0)) across, \(Int(grid.hours - was.1)) down, on a day: \(grid.restsOnDay), events seen \(grid.gestures - seen)")
             }
+        }
+        for l in [0, 2, 3, 1] {
+            await measure("hours to level \(l)", 0.3) { i in model.weekGrid?.changeHours(to: i % 2 == 0 ? l : (l + 1) % 4) }
         }
         await measure("swipe and rest", 1.2) { i in
             Task { for _ in 0..<14 { model.weekGrid?.drag(i % 2 == 0 ? 16 : -16, at: CACurrentMediaTime()); try? await Task.sleep(for: .milliseconds(8)) }; model.weekGrid?.release(i % 2 == 0 ? 1800 : -1800) }
