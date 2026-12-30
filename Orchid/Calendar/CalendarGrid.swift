@@ -665,11 +665,13 @@ final class CalendarGrid: NSView {
 
     /// Sideways gestures on the trackpad are followed here, because the scroll view stops them wherever they run out.
     private func takes(_ e: NSEvent) -> Bool {
-        guard e.window === window, inFront, ready, colW > 0, !Still.on, slide == nil, !resizing else { return false }
+        // Measuring sends events that don't belong to a window.
+        let made = Bench.isOn && e.window == nil
+        guard made || e.window === window, inFront, ready, colW > 0, !Still.on, slide == nil, !resizing else { return false }
         if e.phase == [], e.momentumPhase == [] { return false }
         gestures += 1
         if e.phase.contains(.mayBegin) || e.phase.contains(.began) {
-            guard let root = window?.contentView, let v = root.hitTest(root.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow), v.isDescendant(of: self), !isHiddenOrHasHiddenAncestor else { way = .upright; return false }
+            if !made { guard let root = window?.contentView, let v = root.hitTest(root.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow), v.isDescendant(of: self), !isHiddenOrHasHiddenAncestor else { way = .upright; return false } }
             // Fingers on the trackpad hold the days where they are.
             if swipe != nil { hold() }
             if e.phase.contains(.mayBegin) { way = .upright; return false }
@@ -685,7 +687,6 @@ final class CalendarGrid: NSView {
             if x + y < 3, all.count < 4, !e.phase.contains(.ended), !e.phase.contains(.cancelled) { way = .open(all); return true }
             if x > y {
                 way = .sideways
-                if link != nil { finishAnimation() }
                 all.forEach(follow)
             } else {
                 way = .upright
@@ -714,6 +715,9 @@ final class CalendarGrid: NSView {
         swipe = Swipe()
     }
     func drag(_ by: CGFloat, at now: TimeInterval) {
+        // A glide that was still going on ends where it is, or both would move the days.
+        if link != nil { if animFrom.w == animTo.w { link?.invalidate(); link = nil } else { finishAnimation() } }
+        endZoom(); grow?.cancel()
         if swipe == nil || swipe?.coast != nil { swipe = Swipe() }
         scrolling = true
         swipe?.ahead += by
