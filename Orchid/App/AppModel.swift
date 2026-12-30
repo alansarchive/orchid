@@ -221,6 +221,8 @@ final class AppModel {
     private var calls: [Block] { real(today).filter { $0.event?.call != nil && $0.event?.cancelled != true }.sorted { $0.start < $1.start } }
     /// The one the red line offers: about to start, or just started and not joined yet.
     var dueCall: Block? { calls.last { canJoin($0) && minute < $0.start + 10 && !joined.contains($0.id) } }
+    /// The one Present offers: what the red line says, or a call that's still on.
+    var openCall: Block? { dueCall ?? calls.last(where: canJoin) }
     func join(_ b: Block) { if let e = b.event, let c = e.call { join(c, as: e.details.account, id: b.id) } }
     func join(_ c: CallLink, as account: String?, id: String?) {
         if let id { joined.insert(id) }
@@ -509,7 +511,8 @@ final class AppModel {
     }
 
     private func commit(_ new: EventDraft, was old: EventDraft?, scope: RepeatScope) {
-        guard new.inGoogle, new.hasOthers || old?.hasOthers == true else { write(new, was: old, scope: scope); return }
+        // Your own reminders, and whether you're busy, are nothing to tell the guests about.
+        guard new.inGoogle, new.hasOthers || old?.hasOthers == true, old == nil || !new.onlyMineDiffers(from: old!) else { write(new, was: old, scope: scope); return }
         let open = detail
         ask(MailQuestion(title: old == nil ? "Email the invitation to your guests?" : "Email your guests about this change?") { [weak self] send in
             guard let self else { return }

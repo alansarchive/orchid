@@ -114,14 +114,19 @@ struct EventEditor: View {
             }
             if let other = elsewhere { Row(nil) { Text(other).foregroundStyle(Color.mute).font(Theme.text(12.5)).fixedSize(horizontal: false, vertical: true).padding(.leading, 6) } }
             Row(nil) {
-                HStack(spacing: 2) {
-                    Quiet("All day", on: draft.allDay) { model.editDraft { $0.allDay.toggle() } }
-                    if !draft.allDay { Quiet(pick: draft.shownZone == nil && draft.zone == nil ? "Time zone" : Self.city(draft.shownZone ?? draft.zone ?? ""), on: draft.shownZone != nil, menu: zones) }
-                    Quiet(pick: draft.repeats == .never ? "Repeat" : draft.repeats.rawValue, on: draft.repeats != .never, menu: repeats)
+                // On two lines when the panel is too small for whole words.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 2) { wholeDay; again }.fixedSize()
+                    VStack(alignment: .leading, spacing: 0) { HStack(spacing: 2) { wholeDay }; again }
                 }
             }
         }
     }
+    @ViewBuilder private var wholeDay: some View {
+        Quiet("All day", on: draft.allDay) { model.editDraft { $0.allDay.toggle() } }
+        if !draft.allDay { Quiet(pick: draft.shownZone == nil && draft.zone == nil ? "Time zone" : Self.city(draft.shownZone ?? draft.zone ?? ""), on: draft.shownZone != nil, menu: zones) }
+    }
+    private var again: some View { Quiet(pick: draft.repeats == .never ? "Repeat" : draft.repeats.rawValue, on: draft.repeats != .never, menu: repeats) }
 
     private func time(_ label: String, _ date: Binding<Date>, from: Date) -> some View {
         let cal = Self.clock(zone), c = cal.dateComponents([.hour, .minute], from: date.wrappedValue)
@@ -199,8 +204,13 @@ struct EventEditor: View {
         } else if draft.addMeet {
             Row("video") {
                 HStack(spacing: 6) {
-                    Text("Google Meet").padding(.leading, 6)
-                    Text("link comes with \(draft.isNew ? "Add event" : "Save")").font(Theme.text(12.5)).foregroundStyle(Color.mute).lineLimit(1)
+                    Text("Google Meet").lineLimit(1).fixedSize().padding(.leading, 6)
+                    ViewThatFits(in: .horizontal) {
+                        Text("link comes with \(draft.isNew ? "Add event" : "Save")").fixedSize()
+                        Text("link follows").fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                    .font(Theme.text(12.5)).foregroundStyle(Color.mute).lineLimit(1)
                     Spacer(minLength: 0)
                     IconButton("xmark", "No call") { model.editDraft { $0.addMeet = false } }
                 }

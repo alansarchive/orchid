@@ -67,7 +67,7 @@ struct PresentView: View {
                 }
                 .frame(width: 340, height: 2).padding(.top, 22).opacity(resting ? 0 : 1)
                 Text("until " + Clock.short(now.end)).font(Theme.text(17)).monospacedDigit().padding(.top, 16).shadow(radius: 8).opacity(resting ? 0 : 0.92)
-                if let c = now.event?.call { joinButton("Join " + c.kind.rawValue, now) }
+                if let c = now.event?.call, model.openCall == nil || model.openCall?.id == now.id { joinButton("Join " + c.kind.rawValue, now) }
             }
         }
         .animation(.easeInOut(duration: resting ? 2.2 : 0.35), value: resting)
@@ -101,7 +101,11 @@ struct PresentView: View {
                 .glassEffect(.clear.tint(Color(hex: "#0c1a13").opacity(0.4)), in: .rect(cornerRadius: 20))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if let next = pair.next, model.canJoin(next), let c = next.event?.call { joinButton("Join " + c.kind.rawValue, next) }
+            // Also when it starts in the middle of something else.
+            if let b = model.openCall, b.id != pair.now?.id, let c = b.event?.call {
+                joinButton("Join " + c.kind.rawValue, b)
+                if b.id != pair.next?.id { Text("\(b.title) at \(Clock.short(b.start))").font(Theme.text(15)).opacity(0.85).shadow(radius: 8) }
+            }
             if let next = pair.next { Text(pair.now == nil ? "\(next.title) at \(Clock.short(next.start))" : "Up next: \(next.title) at \(Clock.short(next.start))").font(Theme.text(15)).opacity(0.85).shadow(radius: 8) }
             Button(tasksOpen ? "Hide tasks" : "Tasks") { toggleTasks() }.buttonStyle(.glass).tint(.white).controlSize(.large).focusable(false)
         }

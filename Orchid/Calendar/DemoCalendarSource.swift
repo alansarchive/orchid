@@ -25,6 +25,7 @@ final class DemoCalendarSource: CalendarSource {
         if ProcessInfo.processInfo.arguments.contains("-soon") {
             drafts.append(EventDraft(eventID: "soon", title: "Weekly check-in", calendarID: "b", start: Day.moment(Day.today, soon), end: Day.moment(Day.today, soon + 45), notes: "Join here: https://us02web.zoom.us/j/1234567890?pwd=abc."))
         }
+        if ProcessInfo.processInfo.arguments.contains("-during") { drafts.append(EventDraft(eventID: "during", title: "Planning", calendarID: "a", start: Day.moment(Day.today, soon - 60), end: Day.moment(Day.today, soon + 40))) }
         // Full days, for measuring.
         if Bench.isOn { for d in -30..<60 { for i in 0..<6 { add(i % 2 == 0 ? "a" : "b", d, 540 + i * 100, 600 + i * 100, "Something on \(i + 1) with a longer name") } } }
         var trip = EventDraft(eventID: "trip", title: "Holiday", calendarID: "c", start: Day.date(w + 4), end: Day.date(w + 5)); trip.allDay = true

@@ -246,6 +246,9 @@ final class OrchidUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Join the call"].exists, "once you've joined, the red line tells the time again")
         XCTAssertTrue(way.exists, "the event keeps its button")
         XCTAssertFalse(app.buttons["Join Zoom"].exists, "Join doesn't open the details")
+        launch(["-soon", "YES", "-during", "YES", "-clock", "900"])
+        app.menuBars.menuBarItems["View"].click(); app.menuItems["Present"].click(); sleep(3); shot("64-present-during")
+        XCTAssertTrue(app.buttons["Join Zoom"].exists, "also in the middle of something else")
     }
 
     /// A small window with the narrowest panel and a long list: nothing in the panel leaves it.
@@ -271,6 +274,9 @@ final class OrchidUITests: XCTestCase {
         at(0.85, 0.4).hover(); sleep(1); shot("82-narrowest-hover"); inside("under the mouse")
         app.buttons["Past"].firstMatch.click(); sleep(1); shot("83-narrowest-past"); inside("on Past")
         at(0.85, 0.5).scroll(byDeltaX: 0, deltaY: -600); sleep(1); shot("84-narrowest-scrolled")
+        app.buttons["All"].firstMatch.click()
+        at(0.2, 0.75).press(forDuration: 0.1, thenDragTo: at(0.2, 0.82)); sleep(1); shot("85-narrowest-event")
+        XCTAssertTrue(app.buttons["Time zone"].exists || app.descendants(matching: .any)["Time zone"].exists)
     }
 
     /// The four heights of the hours. The other tests keep to one fixed height, because they click by place.

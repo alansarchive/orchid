@@ -122,6 +122,8 @@ final class Bench: NSObject {
             Task { for _ in 0..<110 { model.weekGrid?.nudge(i % 2 == 0 ? 7 : -7); try? await Task.sleep(for: .milliseconds(8)) } }
         }
         // A real swipe: fingers for a tenth of a second, then coming to rest. Also one that's caught halfway by the next.
+        // The moves of the last measurement have to be over, or they would mix in.
+        try? await Task.sleep(for: .milliseconds(1500))
         if let grid = model.weekGrid {
             for (name, by, again) in [("soft", CGFloat(5), false), ("usual", 14, false), ("hard", -30, false), ("caught", 16, true)] {
                 var way: [CGFloat] = [], ended = false
@@ -129,7 +131,7 @@ final class Bench: NSObject {
                     for _ in 0..<(again ? 3 : 1) {
                         for _ in 0..<14 { grid.drag(by, at: CACurrentMediaTime()); try? await Task.sleep(for: .milliseconds(8)) }
                         grid.release(by * 110)
-                        try? await Task.sleep(for: .milliseconds(again ? 180 : 2600))
+                        try? await Task.sleep(for: .milliseconds(again ? 180 : 3200))
                     }
                     if again { try? await Task.sleep(for: .milliseconds(2600)) }
                     ended = true
@@ -143,6 +145,7 @@ final class Bench: NSObject {
         if let grid = model.weekGrid, let window = view.window {
             func send(_ x: Int, _ y: Int, _ phase: Int64, _ after: Int64 = 0) async {
                 guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(y), wheel2: Int32(x), wheel3: 0) else { return }
+                e.timestamp = CGEventTimestamp(CACurrentMediaTime() * 1_000_000_000)
                 e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
                 e.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase); e.setIntegerValueField(.scrollWheelEventMomentumPhase, value: after)
                 let on = window.convertPoint(toScreen: grid.convert(NSPoint(x: grid.bounds.midX, y: grid.bounds.midY), to: nil))
@@ -157,7 +160,7 @@ final class Bench: NSObject {
                 await send(0, 0, 4)
                 for i in 0..<12 { await send(x * 3 / 4, y * 3 / 4, 0, i == 0 ? 1 : 2) }
                 await send(0, 0, 0, 3)
-                try? await Task.sleep(for: .milliseconds(2600))
+                try? await Task.sleep(for: .milliseconds(3200))
                 print("BENCH trackpad \(name): \(Int(grid.across - was.0)) across, \(Int(grid.hours - was.1)) down, on a day: \(grid.restsOnDay), events seen \(grid.gestures - seen)")
             }
         }

@@ -85,7 +85,11 @@ final class CalendarGrid: NSView {
         center.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         center.addObserver(self, selector: #selector(swipeBegan), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         center.addObserver(self, selector: #selector(settled), name: NSScrollView.didEndLiveScrollNotification, object: scroll)
-        watcher = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in self?.takes(e) == true ? nil : e }
+        watcher = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in guard let self else { return e }
+            if takes(e) { return nil }
+            if Bench.isOn, e.window == nil, inFront { scroll.scrollWheel(with: e); return nil }
+            return e
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { NotificationCenter.default.removeObserver(self); if let watcher { NSEvent.removeMonitor(watcher) } }
@@ -708,7 +712,8 @@ final class CalendarGrid: NSView {
         guard let last = swipe?.recent.last, now - last.at < 0.05 else { return 0 }
         let near = swipe!.recent.filter { last.at - $0.at < 0.06 }
         guard near.count > 1 else { return 0 }
-        return near.dropFirst().reduce(0) { $0 + $1.by } / CGFloat(max(0.008, last.at - near[0].at))
+        let v = near.dropFirst().reduce(0) { $0 + $1.by } / CGFloat(max(0.008, last.at - near[0].at))
+        return min(6000, max(-6000, v))
     }
     private func hold() {
         guard swipe != nil else { return }
