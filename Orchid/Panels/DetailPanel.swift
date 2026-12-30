@@ -18,6 +18,8 @@ struct DetailPanel: View {
                 else if let b = model.detail { summary(b) }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
+            // Never wider than the panel, whatever is in it.
+            .containerRelativeFrame(.horizontal, alignment: .leading)
         }
         .scrollIndicators(.never)
     }
@@ -54,18 +56,26 @@ struct EventEditor: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 Toggle("All day", isOn: bind(\.allDay))
-                DatePicker("Starts", selection: start, displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
-                    .environment(\.locale, Locale(identifier: "en_US@hours=h23"))
-                DatePicker("Ends", selection: bind(\.end), in: draft.start..., displayedComponents: draft.allDay ? .date : [.date, .hourAndMinute])
-                    .environment(\.locale, Locale(identifier: "en_US@hours=h23"))
-                Picker("Repeats", selection: bind(\.repeats)) {
-                    ForEach(Repeat.allCases.filter { $0 != .custom || draft.repeats == .custom }, id: \.self) { Text($0.rawValue).tag($0) }
+                moment("Starts", start, from: .distantPast)
+                moment("Ends", bind(\.end), from: draft.start)
+                HStack(spacing: 8) {
+                    name("Repeats")
+                    Choice(title: draft.repeats.rawValue) {
+                        Picker("Repeats", selection: bind(\.repeats)) {
+                            ForEach(Repeat.allCases.filter { $0 != .custom || draft.repeats == .custom }, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                    }
                 }
             }
             Divider().overlay(Color.line)
-            Picker("Calendar", selection: bind(\.calendarID)) {
-                ForEach(model.calendars.filter { $0.editable || $0.id == draft.calendarID }) { c in
-                    Label { Text(c.title) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(hex: c.color)) }.tag(c.id)
+            HStack(spacing: 8) {
+                name("Calendar")
+                Choice(title: model.calendars.first { $0.id == draft.calendarID }?.title ?? "Choose one", color: model.calendarColor(draft.calendarID)) {
+                    Picker("Calendar", selection: bind(\.calendarID)) {
+                        ForEach(model.calendars.filter { $0.editable || $0.id == draft.calendarID }) { c in
+                            Label { Text(c.title) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(hex: c.color)) }.tag(c.id)
+                        }
+                    }
                 }
             }
             GuestField(model: model, draft: draft, editable: editable)
@@ -87,6 +97,22 @@ struct EventEditor: View {
         .onKeyPress(.escape) { model.closePanel(); return .handled }
     }
 
+    private func name(_ s: String) -> some View { Text(s).foregroundStyle(Color.mute).frame(width: 62, alignment: .leading) }
+    /// The day and the time in fields of their own, so neither is cut off.
+    private func moment(_ label: String, _ date: Binding<Date>, from: Date) -> some View {
+        HStack(spacing: 8) {
+            name(label)
+            Group {
+                DatePicker(label + " on", selection: date, in: from..., displayedComponents: .date).labelsHidden().fixedSize()
+                if !draft.allDay { DatePicker(label + " at", selection: date, in: from..., displayedComponents: .hourAndMinute).labelsHidden().fixedSize() }
+            }
+            // These fields measure themselves with the Mac's own font.
+            .datePickerStyle(.field)
+            .environment(\.locale, Locale(identifier: Clock.uses24 ? "en_US@hours=h23" : "en_US"))
+            .environment(\.font, nil)
+        }
+    }
+
     @ViewBuilder private var meet: some View {
         if let link = URL(string: draft.meet), link.scheme == "https" {
             Link(destination: link) { Label("Join Google Meet", systemImage: "video").font(Theme.text(13.5, .semibold)) }
@@ -102,5 +128,27 @@ struct EventEditor: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .background(Color.sky.opacity(0.07), in: .rect(cornerRadius: 10))
+    }
+}
+
+/// A menu that shows what's chosen, and shortens it when there's no room.
+struct Choice<Content: View>: View {
+    let title: String
+    var color: String?
+    @ViewBuilder let content: Content
+    @State private var over = false
+    var body: some View {
+        Menu { content.pickerStyle(.inline).labelsHidden() } label: {
+            HStack(spacing: 7) {
+                if let color { Circle().fill(Color(hex: color)).frame(width: 9, height: 9) }
+                Text(title).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.mute)
+            }
+            .padding(.horizontal, 10).frame(height: 28)
+            .background(Color.sky.opacity(over ? 0.16 : 0.09), in: .rect(cornerRadius: 8)).contentShape(.rect)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .onHover { over = $0 }.help(title)
     }
 }

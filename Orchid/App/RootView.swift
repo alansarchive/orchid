@@ -166,8 +166,6 @@ struct Sidebar: View {
     var body: some View {
         VStack(spacing: 6) {
             Spacer().frame(height: 40)
-            Circle().fill(RadialGradient(colors: [.white, Color.sky, Color(hex: "#3f8fd0")], center: UnitPoint(x: 0.35, y: 0.35), startRadius: 0, endRadius: 7))
-                .frame(width: 10, height: 10).shadow(color: Color.sky.opacity(0.7), radius: 6).padding(.bottom, 12)
             SideButton("calendar", "Calendar", on: true) { model.goToday() }
             Spacer()
             SideButton("arrow.clockwise", "Refresh (R)", turns: model.refreshes) { model.refreshes += 1; model.reload() }

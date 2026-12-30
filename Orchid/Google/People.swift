@@ -150,17 +150,47 @@ final class People {
 enum Places {
     struct Place: Hashable, Identifiable { var id: String; var name: String; var detail: String; var full: String }
     static var file: URL { Store.folder.appendingPathComponent("google-maps-key.txt") }
-    static let key: String? = GoogleAPI.isFake ? "fake" : (try? String(contentsOf: file, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    private(set) static var key: String? = GoogleAPI.isFake ? "fake" : (try? String(contentsOf: file, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    static func use(_ new: String) {
+        let k = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        key = k.isEmpty ? nil : k; refused = nil
+        if k.isEmpty { try? FileManager.default.removeItem(at: file); return }
+        try? Data(k.utf8).write(to: file, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+
+    /// Google gives 10,000 searches a month for free and has no monthly stop of its own, so Orchid counts and stops before that.
+    static let most = 9_500
+    /// Google's months start at midnight in California.
+    private static var month: String {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let d = c.dateComponents([.year, .month], from: Date()); return "\(d.year!)-\(d.month!)"
+    }
+    static var used: Int { UserDefaults.standard.string(forKey: "placesMonth") == month ? UserDefaults.standard.integer(forKey: "placesUsed") : 0 }
+    private static func count() { let n = used + 1; UserDefaults.standard.set(month, forKey: "placesMonth"); UserDefaults.standard.set(n, forKey: "placesUsed") }
+    /// Why nothing comes up, if nothing can.
+    static var trouble: String? {
+        if key == nil { return "Place search needs a Google Maps key. Add it in Settings, under Accounts." }
+        if used >= most { return "This month's free place searches are used up. They start again next month." }
+        return refused
+    }
+    private static var refused: String?
 
     static func search(_ text: String, session: String) async -> [Place] {
-        guard let key, !key.isEmpty, text.count > 2 else { return [] }
+        guard let key, text.count > 2, used < most else { return [] }
+        count()
         var q = URLRequest(url: URL(string: GoogleAPI.places + "/places:autocomplete")!, timeoutInterval: 6)
         q.httpMethod = "POST"
         q.setValue(key, forHTTPHeaderField: "X-Goog-Api-Key")
         q.setValue("application/json", forHTTPHeaderField: "Content-Type")
         q.httpBody = try? JSONSerialization.data(withJSONObject: ["input": text, "sessionToken": session])
-        guard let (data, r) = try? await URLSession.shared.data(for: q), (r as? HTTPURLResponse)?.statusCode == 200,
-              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        guard let (data, r) = try? await URLSession.shared.data(for: q) else { if !Task.isCancelled { refused = "Google Maps can't be reached right now." }; return [] }
+        let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard (r as? HTTPURLResponse)?.statusCode == 200 else {
+            refused = "Google Maps said no: " + ((o["error"] as? [String: Any])?["message"] as? String ?? "no reason given")
+            return []
+        }
+        refused = nil
         return (o["suggestions"] as? [[String: Any]] ?? []).compactMap { s in
             guard let p = s["placePrediction"] as? [String: Any], let id = p["placeId"] as? String, let full = (p["text"] as? [String: Any])?["text"] as? String else { return nil }
             let f = p["structuredFormat"] as? [String: Any]

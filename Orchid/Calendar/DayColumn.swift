@@ -1,7 +1,8 @@
 import AppKit
 
-/// One day, painted into a single layer.
-final class DayColumn: PictureView {
+/// One day. Every block is a layer of its own, so when the day gets wider or narrower all of them do, frame by frame,
+/// and nothing has to be painted for it. Only their words are painted, on another thread.
+final class DayColumn: FlippedView {
     private(set) var day: Int
     var blocks: [Block] = [] { didSet { spoken = [] } }
     var today = false
@@ -9,33 +10,205 @@ final class DayColumn: PictureView {
     var picked = false
     var big = false
     var sleep: SleepTimes? { didSet { if sleep != oldValue { placeMarks() } } }
-    var hover: String? { didSet { if hover != oldValue { repaint() } } }
+    var hover: String? { didSet { if hover != oldValue { arrange() } } }
+    /// The block being dragged, shown faintly where it was.
+    var lifted: String? { didSet { if lifted != oldValue { for b in cards { b.opacity = b.block.id == lifted ? 0.35 : 1 } } } }
 
-    /// The block being dragged, drawn faintly where it was.
-    var lifted: String? { didSet { if lifted != oldValue { repaint() } } }
+    /// The day's tint and hour lines. For the first day in view they reach on under the hour bubbles, to the card's edge.
+    private let base = CALayer()
+    private let board = CALayer(), ring = CALayer(), edge = CALayer(), sides = [CALayer(), CALayer()]
+    private var cards: [BlockCard] = []
 
     init(day: Int) {
         self.day = day
         super.init(frame: .zero)
-    }
-    /// The same column for another day, which is quicker than a new one.
-    func become(_ day: Int) {
-        wipe()
-        self.day = day; hover = nil; lifted = nil; blocks = []; stir(nil)
-    }
-    override func painter() -> (CGSize) -> Void {
-        let p = DayPicture(look: look, hover: hover, lifted: lifted)
-        return { p.paint($0) }
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        base.zPosition = -3
+        layer?.addSublayer(base)
+        board.zPosition = -1
+        layer?.addSublayer(board)
+        edge.backgroundColor = Theme.line.cgColor
+        layer?.addSublayer(edge); edge.zPosition = -2
+        for s in sides { s.backgroundColor = Theme.sky.withAlphaComponent(0.45).cgColor; s.isHidden = true; layer?.addSublayer(s) }
+        ring.borderColor = .white; ring.borderWidth = 2; ring.cornerRadius = 7; ring.isHidden = true
+        layer?.addSublayer(ring)
+        CATransaction.commit()
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    /// The same column for another day, which is quicker than a new one.
+    func become(_ day: Int) {
+        self.day = day; hover = nil; lifted = nil; blocks = []; stir(nil)
+        clear()
+    }
+    func clear() {
+        epoch += 1; asked += busy ? 1 : 0; held = nil; wantedWidth = 0
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        cards.forEach { $0.removeFromSuperlayer() }; cards = []
+        CATransaction.commit()
+    }
 
     struct Look: Equatable { var blocks: [Block], today, past, picked, big: Bool, sleep: SleepTimes? }
     var look: Look { Look(blocks: blocks, today: today, past: past, picked: picked, big: big, sleep: sleep) }
 
-    func rect(_ b: Block) -> NSRect { DayPicture.rect(b, bounds.width) }
+    // MARK: Looks
+
+    /// Puts what changed on screen now; the words follow a moment later.
+    func refresh(at width: CGFloat? = nil) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        tint()
+        var old = Dictionary(cards.map { ($0.block.id, $0) }, uniquingKeysWith: { a, _ in a })
+        cards = blocks.map { b in
+            let c = old.removeValue(forKey: b.id) ?? BlockCard(b)
+            c.dress(b)
+            c.opacity = b.id == lifted ? 0.35 : 1
+            if c.superlayer == nil { board.addSublayer(c) }
+            return c
+        }
+        old.values.forEach { $0.removeFromSuperlayer() }
+        for (i, c) in cards.enumerated() { c.zPosition = CGFloat(i) }
+        arrange()
+        CATransaction.commit()
+        write(at: width)
+    }
+    func pick(_ on: Bool) {
+        guard on != picked else { return }
+        picked = on
+        CATransaction.begin(); CATransaction.setDisableActions(true); tint(); CATransaction.commit()
+    }
+    private func tint() {
+        var c: NSColor = .clear
+        if today { c = Theme.sky.withAlphaComponent(picked ? 0.126 : 0.06) }
+        else if picked { c = Theme.sky.withAlphaComponent(0.07) }
+        else if past { c = NSColor.black.withAlphaComponent(0.12) }
+        base.backgroundColor = c.cgColor
+        base.contents = Self.lines(scale)
+        sides.forEach { $0.isHidden = !picked }
+    }
+    private var scale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
+
+    /// The hour lines, the same for every day.
+    private static var lineCache: [CGFloat: CGImage] = [:]
+    private static func lines(_ scale: CGFloat) -> CGImage? {
+        if let l = lineCache[scale] { return l }
+        let l = Painting.image(CGSize(width: 4, height: GridMetrics.height), scale) { size in
+            Theme.line.setFill()
+            for m in stride(from: GridMetrics.start, through: GridMetrics.end, by: 60) { NSRect(x: 0, y: GridMetrics.y(m), width: size.width, height: 1).fill() }
+        }
+        lineCache[scale] = l
+        return l
+    }
+
+    private func arrange() {
+        let w = bounds.width, h = bounds.height
+        guard w > 0 else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        arrangeEdges()
+        sides[1].frame = CGRect(x: w - 1, y: 0, width: 1, height: h)
+        var ringed = false
+        for c in cards {
+            let r = rect(c.block)
+            c.place(r, under: ceiling)
+            if c.block.id == hover { ring.frame = r.insetBy(dx: -1, dy: -1); ringed = true }
+        }
+        ring.isHidden = !ringed
+        CATransaction.commit()
+    }
+
+    /// How far the day reaches to the left of its own blocks.
+    private var reach: CGFloat = 0
+    /// Days fade as they go under the hour bubbles, and the next one takes their place there, so nothing marks that space off.
+    func lean(_ x: CGFloat) {
+        func shown(_ v: CGFloat) -> CGFloat { min(1, max(0, v / 40)) }
+        let there = shown(x + bounds.width), new = GridMetrics.axis * (1 - shown(x))
+        if alphaValue != there { alphaValue = there }
+        if new != reach { reach = new; arrangeEdges() }
+    }
+    private func arrangeEdges() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        let h = bounds.height
+        base.frame = CGRect(x: -reach, y: 0, width: bounds.width + reach, height: h)
+        edge.frame = CGRect(x: -reach, y: 0, width: 1, height: h); sides[0].frame = edge.frame
+        CATransaction.commit()
+    }
+
+    /// Titles stay readable below the date pill while their block goes up behind it.
+    private var ceiling: CGFloat = 0
+    func keepTitles(below y: CGFloat) {
+        guard y != ceiling else { return }
+        ceiling = y
+        for c in cards { c.keepTitle(below: y) }
+    }
+
+    // MARK: Words
+
+    /// The width the words are painted for, or are about to be.
+    private(set) var wantedWidth: CGFloat = 0
+    private var asked = 0, epoch = 0, busy = false, holds = false
+    /// Words for the end of a widening slide, kept back until there's room for them.
+    private var held: (words: [String: BlockCard.Words], width: CGFloat)?
+
+    private static let writers: OperationQueue = {
+        let q = OperationQueue(); q.maxConcurrentOperationCount = 4; q.qualityOfService = .userInteractive; return q
+    }()
+
+    func write(at width: CGFloat? = nil, hold: Bool = false) {
+        let w = width ?? bounds.width
+        guard w >= 1 else { return }
+        wantedWidth = w; holds = hold; held = nil; asked += 1
+        if !busy { start() }
+    }
+    private func jobs(_ w: CGFloat) -> [BlockCard.Job] {
+        cards.compactMap { c in
+            let j = BlockCard.Job(block: c.block, size: Self.rect(c.block, w).size, big: big, scale: scale, uses24: Clock.uses24)
+            return c.written == j ? nil : j
+        }
+    }
+    private func start() {
+        let order = asked, round = epoch, w = wantedWidth, hold = holds, list = jobs(w)
+        guard !list.isEmpty else { return }
+        busy = true
+        Self.writers.addOperation { [weak self] in
+            var done: [String: BlockCard.Words] = [:]
+            for j in list { done[j.block.id] = j.paint() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busy = false
+                if round == self.epoch {
+                    if hold, order == self.asked, self.bounds.width < w - 0.5 { self.held = (done, w) } else { self.show(done) }
+                }
+                if order != self.asked { self.start() }
+            }
+        }
+    }
+    /// For when they have to be there in the very next frame.
+    func writeNow() {
+        guard bounds.width >= 1 else { return }
+        wantedWidth = bounds.width; held = nil; epoch += 1
+        show(Dictionary(jobs(wantedWidth).map { ($0.block.id, $0.paint()) }, uniquingKeysWith: { a, _ in a }))
+    }
+    private func show(_ words: [String: BlockCard.Words]) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for c in cards { if let w = words[c.block.id], w.job.block == c.block { c.show(w) ; c.keepTitle(below: ceiling) } }
+        CATransaction.commit()
+    }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); if wantedWidth > 0 { refresh(at: wantedWidth) } }
+
+    /// Where a block sits in a day this wide.
+    static func rect(_ b: Block, _ w: CGFloat) -> NSRect {
+        let top = GridMetrics.y(b.start), h = max(19, GridMetrics.y(min(b.end, GridMetrics.end)) - top - 2)
+        if b.isRoutine { return NSRect(x: 3, y: top, width: b.shared ? w * 0.5 - 5 : w - 7, height: h) }
+        let left = b.shared ? w * 0.5 + 1 : 3, room = b.shared ? w * 0.5 - 5 : w - 7
+        let each = room / CGFloat(b.columns)
+        return NSRect(x: left + each * CGFloat(b.column), y: top, width: max(8, each - (b.columns > 1 ? 2 : 0)), height: h)
+    }
+    func rect(_ b: Block) -> NSRect { Self.rect(b, bounds.width) }
     func block(at p: NSPoint) -> Block? { blocks.last { rect($0).contains(p) } }
     func tick(at p: NSPoint, in b: Block) -> Bool {
-        let r = rect(b)
+        var r = rect(b)
+        if let c = cards.first(where: { $0.block.id == b.id }) { r.origin.y += c.titleTop; r.size.height -= c.titleTop }
         return NSRect(x: r.minX, y: r.minY, width: big ? 34 : 22, height: min(r.height, big ? 34 : 24)).contains(p)
     }
 
@@ -74,7 +247,7 @@ final class DayColumn: PictureView {
         marks = []
         guard let sleep else { return }
         for (minute, wake) in [(sleep.wake, true), (sleep.bed, false)] {
-            let m = SleepMark(wake: wake)
+            let m = SleepMark(wake: wake, minute: minute)
             m.frame = NSRect(x: 0, y: GridMetrics.y(minute) - 44, width: bounds.width, height: 60)
             addSubview(m); marks.append(m)
         }
@@ -82,151 +255,141 @@ final class DayColumn: PictureView {
     override func setFrameSize(_ s: NSSize) {
         super.setFrameSize(s)
         for m in marks { m.setFrameSize(NSSize(width: s.width, height: 60)) }
+        arrange()
+        if let h = held, s.width >= h.width - 0.5 { held = nil; show(h.words) }
     }
+    /// While the day changes width, the sleep lines are stretched too.
+    var stretching = false { didSet { if stretching != oldValue { for m in marks { m.inLiveMotion = stretching } } } }
     /// Wakes the rooster or the owl if the mouse is on it or its line.
     func stir(_ p: NSPoint?) {
         for m in marks { m.awake = p.map { m.isUnder($0) } ?? false }
     }
 }
 
-/// What a day looks like, painted from a copy of everything it needs.
-struct DayPicture {
-    let look: DayColumn.Look, hover: String?, lifted: String?
+/// One block: its colour is the layer's own, its words are a picture that's never stretched.
+final class BlockCard: CALayer {
+    private(set) var block: Block
+    /// What the words on it were painted for.
+    private(set) var written: Job?
+    private let words = CALayer(), strip = CALayer(), dashes = CALayer()
 
-    static func rect(_ b: Block, _ w: CGFloat) -> NSRect {
-        let top = GridMetrics.y(b.start), h = max(19, GridMetrics.y(min(b.end, GridMetrics.end)) - top - 2)
-        if b.isRoutine { return NSRect(x: 3, y: top, width: b.shared ? w * 0.5 - 5 : w - 7, height: h) }
-        let left = b.shared ? w * 0.5 + 1 : 3, room = b.shared ? w * 0.5 - 5 : w - 7
-        let each = room / CGFloat(b.columns)
-        return NSRect(x: left + each * CGFloat(b.column), y: top, width: max(8, each - (b.columns > 1 ? 2 : 0)), height: h)
+    init(_ b: Block) {
+        block = b
+        super.init()
+        cornerRadius = 6; masksToBounds = true
+        for l in [strip, dashes, words] { addSublayer(l) }
     }
+    override init(layer: Any) { block = (layer as! BlockCard).block; super.init(layer: layer) }
+    required init?(coder: NSCoder) { fatalError() }
 
-    func paint(_ size: CGSize) {
-        let w = size.width, bounds = NSRect(origin: .zero, size: size)
-        if look.today { Theme.sky.withAlphaComponent(0.06).setFill(); bounds.fill() }
-        else if look.past { NSColor.black.withAlphaComponent(0.12).setFill(); bounds.fill() }
-        if look.picked {
-            Theme.sky.withAlphaComponent(0.07).setFill(); bounds.fill()
-        }
-
-        Theme.line.setFill()
-        NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
-        for m in stride(from: GridMetrics.start, through: GridMetrics.end, by: 60) {
-            NSRect(x: 0, y: GridMetrics.y(m), width: w, height: 1).fill()
-        }
-        for b in look.blocks {
-            NSGraphicsContext.saveGraphicsState()
-            if b.id == lifted { NSGraphicsContext.current?.cgContext.setAlpha(0.35) }
-            draw(b, w)
-            NSGraphicsContext.restoreGraphicsState()
-        }
-        if look.picked {
-            Theme.sky.withAlphaComponent(0.45).setFill()
-            for x in [0, w - 1] { NSRect(x: x, y: 0, width: 1, height: bounds.height).fill() }
-        }
-        if let sleep = look.sleep { drawSleep(sleep.wake, wake: true, w); drawSleep(sleep.bed, wake: false, w) }
-    }
-
-    private var big: Bool { look.big }
-    private func draw(_ b: Block, _ w: CGFloat) {
-        let r = Self.rect(b, w), color = NSColor(hex: b.color)
-        guard r.width > 2 else { return }
-        let shape = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
-        var ink = Theme.darkInk, inset: CGFloat = big ? 10 : 6, alpha: CGFloat = 1
-
+    func dress(_ b: Block) {
+        block = b
+        let color = NSColor(hex: b.color)
+        strip.isHidden = true; dashes.isHidden = !b.isRoutine
         switch b.kind {
-        case .routine:
-            color.mixed(0.22, over: Theme.window).setFill(); shape.fill()
-            let edge = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 5.5, yRadius: 5.5)
-            edge.setLineDash([3, 3], count: 2, phase: 0)
-            color.withAlphaComponent(0.85).setStroke(); edge.stroke()
-            ink = NSColor(hex: "#d7e6f3")
+        case .routine: backgroundColor = color.mixed(0.22, over: Theme.window).cgColor
         case .event(let e):
-            alpha = e.cancelled ? 0.55 : 1
-            NSColor(hex: e.repeats ? "#c8d4e2" : "#f4f8fc").withAlphaComponent(alpha).setFill(); shape.fill()
-            NSGraphicsContext.saveGraphicsState()
-            shape.addClip()
-            color.withAlphaComponent(alpha).setFill()
-            NSRect(x: r.minX, y: r.minY, width: 4, height: r.height).fill()
-            NSGraphicsContext.restoreGraphicsState()
-            ink = Theme.window; inset += 4
-        case .draft:
-            color.setFill(); shape.fill()
-        case .task(let t):
-            alpha = t.isDone ? 0.55 : 1
-            color.mixed(0.82, over: Theme.window).withAlphaComponent(alpha).setFill(); shape.fill()
-            ink = NSColor(hex: "#06182b"); inset = big ? 34 : 22
-            drawTick(in: r, done: t.isDone, ink: ink)
+            let a = e.cancelled ? 0.55 : 1
+            backgroundColor = NSColor(hex: e.repeats ? "#c8d4e2" : "#f4f8fc").withAlphaComponent(a).cgColor
+            strip.isHidden = false; strip.backgroundColor = color.withAlphaComponent(a).cgColor
+        case .draft: backgroundColor = color.cgColor
+        case .task(let t): backgroundColor = color.mixed(0.82, over: Theme.window).withAlphaComponent(t.isDone ? 0.55 : 1).cgColor
         }
+    }
+    func place(_ r: CGRect, under y: CGFloat) {
+        if frame != r {
+            frame = r
+            strip.frame = CGRect(x: 0, y: 0, width: 4, height: r.height)
+            dashes.frame = bounds
+        }
+        keepTitle(below: y)
+    }
+    private(set) var titleTop: CGFloat = 0
+    func keepTitle(below y: CGFloat) {
+        let r = frame, top = r.height >= 34 && r.minY < y && r.maxY > y ? max(0, min(y - r.minY, r.height - words.bounds.height)) : 0
+        if words.frame.minY != top { CATransaction.begin(); CATransaction.setDisableActions(true); words.frame.origin.y = top; CATransaction.commit() }
+        titleTop = top
+    }
+    func show(_ w: Words) {
+        written = w.job
+        words.contents = w.image
+        words.frame = CGRect(origin: CGPoint(x: 0, y: words.frame.minY), size: w.size)
+        if let d = w.dashes, w.job.size.width > 20 {
+            dashes.contents = d
+            // Only a sliver in the middle stretches, so the corners keep their shape.
+            dashes.contentsCenter = CGRect(x: 0.5, y: 0, width: 1 / w.job.size.width, height: 1)
+        }
+    }
 
-        let size: CGFloat = big ? 14 : 12, short = r.height < 34
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = short ? .byTruncatingTail : .byWordWrapping
-        style.maximumLineHeight = size * 1.25; style.minimumLineHeight = size * 1.25
-        var text: [NSAttributedString.Key: Any] = [.font: Theme.font(size, b.isRoutine || b.task != nil ? .semibold : .medium), .foregroundColor: ink.withAlphaComponent(alpha), .paragraphStyle: style]
-        if b.task?.isDone == true { text[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-        if case .event(let e) = b.kind, e.cancelled { text[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+    struct Words { let job: Job, image: CGImage?, size: CGSize, dashes: CGImage? }
 
-        let room = NSRect(x: r.minX + inset, y: r.minY, width: r.width - inset - 4, height: r.height)
-        guard room.width > 6 else { return }
-        let line = size * 1.25, pad: CGFloat = big ? 6 : 3
-        let title = b.title as NSString
-        if short {
-            title.draw(with: NSRect(x: room.minX, y: r.minY + (r.height - line) / 2, width: room.width, height: line),
-                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: text)
-        } else {
-            let hasTime = !b.isRoutine || big
-            let most = max(line, floor((r.height - pad * 2 - (hasTime ? line : 0)) / line) * line)
-            let need = title.boundingRect(with: NSSize(width: room.width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], attributes: text).height
-            let h = min(most, ceil(need))
-            title.draw(with: NSRect(x: room.minX, y: r.minY + pad, width: room.width, height: h), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: text)
-            if hasTime, r.minY + pad + h + line <= r.maxY {
+    /// Everything the words need, taken on the main thread and painted on another.
+    struct Job: Equatable {
+        let block: Block, size: CGSize, big: Bool, scale: CGFloat, uses24: Bool
+
+        func paint() -> Words {
+            let b = block, color = NSColor(hex: b.color)
+            var ink = Theme.darkInk, inset: CGFloat = big ? 10 : 6, alpha: CGFloat = 1, edge: CGImage?
+            switch b.kind {
+            case .routine:
+                ink = NSColor(hex: "#d7e6f3")
+                edge = Painting.image(size, scale) { s in
+                    let p = NSBezierPath(roundedRect: NSRect(origin: .zero, size: s).insetBy(dx: 0.5, dy: 0.5), xRadius: 5.5, yRadius: 5.5)
+                    p.setLineDash([3, 3], count: 2, phase: 0)
+                    color.withAlphaComponent(0.85).setStroke(); p.stroke()
+                }
+            case .event(let e): alpha = e.cancelled ? 0.55 : 1; ink = Theme.window; inset += 4
+            case .draft: break
+            case .task(let t): alpha = t.isDone ? 0.55 : 1; ink = NSColor(hex: "#06182b"); inset = big ? 34 : 22
+            }
+
+            let font: CGFloat = big ? 14 : 12, short = size.height < 34, line = font * 1.25, pad: CGFloat = big ? 6 : 3
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = short ? .byTruncatingTail : .byWordWrapping
+            style.maximumLineHeight = line; style.minimumLineHeight = line
+            var text: [NSAttributedString.Key: Any] = [.font: Theme.font(font, b.isRoutine || b.task != nil ? .semibold : .medium), .foregroundColor: ink.withAlphaComponent(alpha), .paragraphStyle: style]
+            if b.task?.isDone == true || b.event?.cancelled == true { text[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+
+            let room = size.width - inset - 4, title = b.title as NSString
+            guard room > 6 else { return Words(job: self, image: nil, size: .zero, dashes: edge) }
+            let hasTime = !short && (!b.isRoutine || big)
+            let most = max(line, floor((size.height - pad * 2 - (hasTime ? line : 0)) / line) * line)
+            let need = short ? line : title.boundingRect(with: NSSize(width: room, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], attributes: text).height
+            let h = min(most, ceil(need)), timed = hasTime && pad + h + line <= size.height
+            let tall = short ? size.height : min(size.height, max(pad + h + (timed ? line : 0) + 2, b.task == nil ? 0 : big ? 28 : 20))
+            let whole = CGSize(width: size.width, height: ceil(tall))
+            let image = Painting.image(whole, scale) { _ in
+                if let t = b.task { tick(done: t.isDone, ink: ink) }
+                if short {
+                    title.draw(with: NSRect(x: inset, y: (size.height - line) / 2, width: room, height: line), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: text)
+                    return
+                }
+                title.draw(with: NSRect(x: inset, y: pad, width: room, height: h), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: text)
+                guard timed else { return }
                 var small = text
                 small[.font] = Theme.font(big ? 13 : 11); small[.foregroundColor] = ink.withAlphaComponent(0.78 * alpha); small[.strikethroughStyle] = nil
                 let one = style.mutableCopy() as! NSMutableParagraphStyle
                 one.lineBreakMode = .byTruncatingTail; small[.paragraphStyle] = one
-                (Clock.range(b.start, b.end) as NSString).draw(with: NSRect(x: room.minX, y: r.minY + pad + h, width: room.width, height: line), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: small)
+                (Clock.range(b.start, b.end) as NSString).draw(with: NSRect(x: inset, y: pad + h, width: room, height: line), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: small)
             }
+            return Words(job: self, image: image, size: whole, dashes: edge)
         }
-        if hover == b.id {
-            let ring = NSBezierPath(roundedRect: r.insetBy(dx: -0.5, dy: -0.5), xRadius: 6.5, yRadius: 6.5)
-            ring.lineWidth = 2; NSColor.white.setStroke(); ring.stroke()
+
+        private func tick(done: Bool, ink: NSColor) {
+            let d: CGFloat = big ? 17 : 13, side: CGFloat = big ? 34 : 22
+            let cy = size.height < 34 ? size.height / 2 : big ? 16 : 11
+            let c = NSRect(x: (side - d) / 2, y: cy - d / 2, width: d, height: d)
+            let ring = NSBezierPath(ovalIn: c)
+            ring.lineWidth = 1.6; ink.setStroke(); ring.stroke()
+            guard done else { return }
+            ink.setFill(); ring.fill()
+            let check = NSBezierPath()
+            check.move(to: NSPoint(x: c.minX + d * 0.26, y: c.minY + d * 0.53))
+            check.line(to: NSPoint(x: c.minX + d * 0.44, y: c.minY + d * 0.70))
+            check.line(to: NSPoint(x: c.minX + d * 0.75, y: c.minY + d * 0.32))
+            check.lineWidth = 1.7; check.lineCapStyle = .round; check.lineJoinStyle = .round
+            NSColor.white.setStroke(); check.stroke()
         }
-    }
-
-    private func drawTick(in r: NSRect, done: Bool, ink: NSColor) {
-        let d: CGFloat = big ? 17 : 13, side: CGFloat = big ? 34 : 22
-        let cy = r.height < 34 ? r.midY : r.minY + (big ? 16 : 11)
-        let c = NSRect(x: r.minX + (side - d) / 2, y: cy - d / 2, width: d, height: d)
-        let ring = NSBezierPath(ovalIn: c)
-        ring.lineWidth = 1.6; ink.setStroke(); ring.stroke()
-        guard done else { return }
-        ink.setFill(); ring.fill()
-        let check = NSBezierPath()
-        check.move(to: NSPoint(x: c.minX + d * 0.26, y: c.minY + d * 0.53))
-        check.line(to: NSPoint(x: c.minX + d * 0.44, y: c.minY + d * 0.70))
-        check.line(to: NSPoint(x: c.minX + d * 0.75, y: c.minY + d * 0.32))
-        check.lineWidth = 1.7; check.lineCapStyle = .round; check.lineJoinStyle = .round
-        NSColor.white.setStroke(); check.stroke()
-    }
-
-    private func drawSleep(_ minute: Int, wake: Bool, _ w: CGFloat) {
-        let y = GridMetrics.y(minute), color = SleepMark.color(wake)
-        NSGraphicsContext.saveGraphicsState()
-        let glow = NSShadow(); glow.shadowColor = color.withAlphaComponent(0.7); glow.shadowBlurRadius = 5; glow.shadowOffset = .zero; glow.set()
-        let wave = NSBezierPath(cgPath: SleepMark.wave(width: w, y: y, up: -1))
-        wave.lineWidth = 3; wave.lineCapStyle = .round
-        color.setStroke(); wave.stroke()
-        NSGraphicsContext.restoreGraphicsState()
-
-        let text = NSAttributedString(string: (wake ? "Wake " : "Lights out ") + Clock.short(minute), attributes: [.font: Theme.font(11, .bold), .foregroundColor: color])
-        let size = text.size()
-        guard size.width + 46 < w else { return }
-        let tag = NSRect(x: w - 42 - size.width - 14, y: y - 23, width: size.width + 14, height: 17)
-        let pill = NSBezierPath(roundedRect: tag, xRadius: 8.5, yRadius: 8.5)
-        Theme.window.setFill(); pill.fill()
-        color.withAlphaComponent(0.5).setStroke(); pill.stroke()
-        text.draw(at: NSPoint(x: tag.minX + 7, y: tag.midY - size.height / 2))
     }
 }
 

@@ -95,22 +95,26 @@ struct PlaceField: View {
     @Binding var text: String
     @State private var found: [Places.Place] = []
     @State private var taken: String?
+    @State private var trouble: String?
     @State private var session = UUID().uuidString
     @FocusState private var focused: Bool
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
         SuggestField(symbol: "mappin.and.ellipse", name: "Location", text: $text,
                      matches: found.map { Suggestion(id: $0.id, title: $0.name, detail: $0.detail) }, credit: "Google Maps", focused: $focused, pick: { m in
             guard let p = found.first(where: { $0.id == m.id }) else { return }
             taken = p.full; text = p.full; found = []; session = UUID().uuidString
         })
+            if focused, text.count > 2, text != taken, let trouble { Text(trouble).font(Theme.text(12.5)).foregroundStyle(Color.mute).fixedSize(horizontal: false, vertical: true) }
+        }
         .task(id: text) {
             guard focused, text != taken else { found = []; return }
             // Waits for a pause in typing.
-            try? await Task.sleep(for: .milliseconds(200))
+            try? await Task.sleep(for: .milliseconds(300))
             if Task.isCancelled { return }
             let new = await Places.search(text, session: session)
-            if !Task.isCancelled { found = Array(new.prefix(5)) }
+            if !Task.isCancelled { found = Array(new.prefix(5)); trouble = new.isEmpty ? Places.trouble : nil }
         }
     }
 }
