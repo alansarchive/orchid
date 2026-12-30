@@ -64,7 +64,13 @@ final class PanelEdge: NSView {
     override func mouseEntered(with e: NSEvent) { over = true; glow(true); (model.panelShown ? NSCursor.resizeLeftRight : .pointingHand).set() }
     override func mouseExited(with e: NSEvent) { over = false; if from == nil { glow(false); NSCursor.arrow.set() } }
     private var over = false
+    /// The edge slides away from a mouse that stays where it is, and macOS doesn't say so. It isn't let go of in the middle of a pull.
+    func moved() {
+        guard over, from == nil || from?.width == 0, let window else { return }
+        if !bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) { over = false; glow(false); NSCursor.arrow.set() }
+    }
     private func glow(_ on: Bool) {
+        if DemoCalendarSource.isOn { setAccessibilityValue(on ? "lit" : "") }
         CATransaction.begin(); CATransaction.setAnimationDuration(0.18)
         mark.opacity = on ? 0.75 : 0
         CATransaction.commit()
