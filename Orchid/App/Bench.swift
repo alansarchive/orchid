@@ -32,6 +32,7 @@ final class Bench: NSObject {
             // Counted against the screen's own pace, so a motion that's slow all the way through shows up.
             let s = all.sorted(), pace = 1000 / Double(NSScreen.main?.maximumFramesPerSecond ?? 60)
             print(String(format: "BENCH %@: usual %.1f ms, 95%% %.1f ms, worst %.1f ms, missed %d of %d", name, s[s.count / 2], s[Int(Double(s.count) * 0.95)], s.last!, s.reduce(0) { $0 + max(0, Int(($1 / pace).rounded()) - 1) }, Int(all.reduce(0, +) / pace)))
+            fflush(stdout)
         }
         if ProcessInfo.processInfo.arguments.contains("-panels") {
             for _ in 0..<5 { await measure("tasks panel", 0.32) { _ in model.toggleTasks() } }

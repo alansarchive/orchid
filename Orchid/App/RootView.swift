@@ -15,7 +15,7 @@ struct RootView: View {
         .ignoresSafeArea()
         .orchidStyle()
         .preferredColorScheme(.dark)
-        .background(WindowSetup(showButtons: (model.sidebarShown || model.sidebarPeek) && !model.presenting))
+        .background(WindowSetup(showButtons: (model.sidebarShown || model.sidebarPeek) && !model.presenting, inset: model.sidebarShown ? 0 : Theme.gap))
         .confirmationDialog(model.question?.new == nil ? "Delete a repeating event" : "Change a repeating event",
                             isPresented: Binding(get: { model.question != nil }, set: { if !$0 { model.answer(nil) } })) {
             Button("Just this one") { model.answer(.this) }
@@ -165,7 +165,7 @@ struct Sidebar: View {
     let model: AppModel
     var body: some View {
         VStack(spacing: 6) {
-            Spacer().frame(height: 40)
+            Spacer().frame(height: 54)
             SideButton("calendar", "Calendar", on: true) { model.goToday() }
             Spacer()
             SideButton("arrow.clockwise", "Refresh (R)", turns: model.refreshes) { model.refreshes += 1; model.reload() }
@@ -236,10 +236,9 @@ struct SidebarEdge: View {
                 .onHover { over = $0; peek($0) }
             if model.sidebarPeek {
                 Sidebar(model: model)
-                    .background(Color(hex: "#123a60"), in: UnevenRoundedRectangle(bottomTrailingRadius: 14, topTrailingRadius: 14))
-                    .overlay(UnevenRoundedRectangle(bottomTrailingRadius: 14, topTrailingRadius: 14).strokeBorder(Color.sky.opacity(0.2)))
-                    .shadow(color: .black.opacity(0.45), radius: 20, x: 8)
-                    .padding(.vertical, Theme.gap)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                    .shadow(color: .black.opacity(0.3), radius: 16, y: 4)
+                    .padding(Theme.gap)
                     .onHover { peek($0) }
                     .transition(.move(edge: .leading))
             }
@@ -290,6 +289,8 @@ struct WindowGlass: View {
 
 struct WindowSetup: NSViewRepresentable {
     let showButtons: Bool
+    /// How far in the sidebar floats, when it's only out for a moment.
+    let inset: CGFloat
     func makeNSView(context: Context) -> NSView { NSView() }
     func updateNSView(_ v: NSView, context: Context) {
         let show = showButtons
@@ -299,7 +300,7 @@ struct WindowSetup: NSViewRepresentable {
             w.titlebarAppearsTransparent = true
             w.isMovableByWindowBackground = false
             for b in Lights.all { w.standardWindowButton(b)?.isHidden = !show }
-            context.coordinator.keep(w)
+            context.coordinator.keep(w, inset: inset)
         }
     }
     func makeCoordinator() -> Lights { Lights() }
@@ -308,7 +309,9 @@ struct WindowSetup: NSViewRepresentable {
     @MainActor final class Lights: NSObject {
         static let all = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
         private weak var window: NSWindow?
-        func keep(_ w: NSWindow) {
+        private var inset: CGFloat = 0
+        func keep(_ w: NSWindow, inset: CGFloat) {
+            self.inset = inset
             if window == nil {
                 window = w
                 for b in Self.all.compactMap({ w.standardWindowButton($0) }) {
@@ -324,7 +327,8 @@ struct WindowSetup: NSViewRepresentable {
             for (i, b) in Self.all.enumerated() {
                 guard let b = w.standardWindowButton(b), let box = b.superview else { continue }
                 let s = b.frame.size, step = s.width + 6, room = (Theme.sidebar - step * 2 - s.width) / 2
-                let o = NSPoint(x: room + step * CGFloat(i), y: box.isFlipped ? room : box.bounds.height - room - s.height)
+                let top = room + inset
+                let o = NSPoint(x: room + inset + step * CGFloat(i), y: box.isFlipped ? top : box.bounds.height - top - s.height)
                 if abs(b.frame.minX - o.x) > 0.1 || abs(b.frame.minY - o.y) > 0.1 { b.setFrameOrigin(o) }
             }
         }

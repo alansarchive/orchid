@@ -87,7 +87,7 @@ final class SleepMark: NSView {
         super.setFrameSize(s)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         // This view isn't flipped: the line is 16 above its bottom.
-        line.frame = CGRect(x: 0, y: 0, width: s.width, height: 32)
+        line.frame = CGRect(x: -reach, y: 0, width: s.width + reach, height: 32)
         if lineWidth == 0 || !inLiveMotion { drawLine(s.width) }
         label.isHidden = tagWidth + 32 > s.width
         label.frame = CGRect(x: s.width - 42 - tagWidth, y: 21, width: tagWidth, height: 18)
@@ -96,6 +96,8 @@ final class SleepMark: NSView {
         if glow.opacity > 0 { glow.path = Self.wave(width: s.width, y: 16, up: 1) }
         CATransaction.commit()
     }
+    /// How far the line goes on to the left, under the hour bubbles.
+    var reach: CGFloat = 0 { didSet { if reach != oldValue { CATransaction.begin(); CATransaction.setDisableActions(true); line.frame = CGRect(x: -reach, y: 0, width: bounds.width + reach, height: 32); CATransaction.commit() } } }
     /// Set while the days change width, when nothing is painted.
     var inLiveMotion = false { didSet { if !inLiveMotion, oldValue { CATransaction.begin(); CATransaction.setDisableActions(true); drawLine(bounds.width); CATransaction.commit() } } }
     /// In the day's own coordinates: on the bird, or close to its line.
