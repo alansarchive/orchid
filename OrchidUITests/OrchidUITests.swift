@@ -19,9 +19,14 @@ final class OrchidUITests: XCTestCase {
     }
 
     private func shot(_ name: String) {
+        // On someone's own Mac: only Orchid's window, kept with the results.
+        if ProcessInfo.processInfo.environment["ORCHID_HERE"] != nil {
+            let a = XCTAttachment(screenshot: window.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
+            return
+        }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("orchid-shots")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? (ProcessInfo.processInfo.environment["ORCHID_HERE"] == nil ? XCUIScreen.main.screenshot() : window.screenshot()).pngRepresentation.write(to: folder.appendingPathComponent(name + ".png"))
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appendingPathComponent(name + ".png"))
     }
     /// The one that's on screen, when the end of a night shows on two days.
     private func block(_ start: String) -> XCUIElement {
