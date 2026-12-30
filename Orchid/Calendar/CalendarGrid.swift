@@ -560,7 +560,11 @@ final class CalendarGrid: NSView {
 
     func page(_ by: Int) {
         guard colW > 0 else { return }
-        if isDay { select(model.selected + by); return }
+        if isDay {
+            // A week on, as in the planner. It comes in from the side as the next day would, without passing the six between.
+            let day = min(max(0, model.selected + by * 7), Day.count - 1), from = min(max(0, day - by), Day.count - 1)
+            move(to: NSPoint(x: CGFloat(from) * colW, y: offset.y)); refresh(); select(day); return
+        }
         model.selected += by * shownDays
         let first = Int((offset.x / colW).rounded())
         glide(to: NSPoint(x: CGFloat(first + by * shownDays) * colW, y: offset.y))

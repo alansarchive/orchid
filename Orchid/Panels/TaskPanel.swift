@@ -2,61 +2,140 @@ import SwiftUI
 
 struct TaskPanel: View {
     @Bindable var model: AppModel
+    /// Areas you opened or folded yourself. The others open when something in them is planned or due today.
     @AppStorage("foldedAreas") private var folded = ""
+    @AppStorage("openedAreas") private var opened = ""
+    /// Folded while a filter is on, which lasts until it changes.
+    @State private var tucked: Set<String> = []
 
-    private var tasks: [OrchidTask] {
-        model.data.tasks.filter { t in
-            // A finished task stays until the day is over, so a tick can be taken back.
-            if let done = t.doneAt, Day.split(done).day != model.today { return false }
-            switch model.filter {
-            case .all: return true
-            case .today: return t.day == model.today || t.due == model.today
-            case .past: return !t.isDone && min(t.day ?? .max, t.due ?? .max) < model.today
-            case .untimed: return t.minutes == 0
-            }
-        }
+    private var today: Int { model.today }
+    private var open: [OrchidTask] { model.data.tasks.filter { !$0.isDone } }
+    private var focusDay: Int { model.dayOpen ? model.selected : today }
+    private func late(_ t: OrchidTask) -> Bool { min(t.day ?? .max, t.due ?? .max) < today }
+    private func isToday(_ t: OrchidTask) -> Bool { t.day == today || t.due == today }
+    private func passes(_ t: OrchidTask) -> Bool {
+        switch model.filter { case .all: return true; case .today: return isToday(t); case .past: return late(t); case .untimed: return t.minutes == 0 }
     }
-    private var focusDay: Int { model.dayOpen ? model.selected : model.today }
+    private func count(_ f: TaskFilter) -> Int {
+        switch f { case .all: return open.count; case .today: return open.filter(isToday).count; case .past: return open.filter(late).count; case .untimed: return open.filter { $0.minutes == 0 }.count }
+    }
 
     var body: some View {
+        let open = open, done = model.filter == .all || model.filter == .today ? model.data.tasks.filter { t in t.doneAt.map { Day.split($0).day == today } ?? false } : []
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(TaskFilter.allCases, id: \.self) { f in PillButton(f.rawValue, on: model.filter == f) { model.filter = f }.frame(maxWidth: .infinity) }
+                ForEach(TaskFilter.allCases, id: \.self) { f in FilterButton(name: f.rawValue, count: count(f), on: model.filter == f, tight: model.panelWidth < 330) { model.filter = f; tucked = [] } }
             }
             .padding(4).blueGlass(.capsule).padding(.horizontal, 10).padding(.top, 8)
+            if focusDay >= today { FreeLine(model: model, day: focusDay).padding(.top, 9) }
 
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 5) {
-                    let waiting = tasks.filter { $0.day == focusDay && $0.start == nil && !$0.isDone }
-                    if !waiting.isEmpty {
-                        HStack { Text("Needs a time"); Text("\(waiting.count)").opacity(0.8) }
-                            .font(Theme.text(13, .semibold)).foregroundStyle(Color(hex: "#ffe1a0"))
-                            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                            .background(Color(hex: "#ffd166").opacity(0.13), in: .rect(cornerRadius: 9))
-                        ForEach(waiting) { TaskRow(model: model, task: $0) }
+                // Not a lazy stack: that one can go on measuring its rows forever when many change at once. Long lists come a piece at a time instead.
+                VStack(alignment: .leading, spacing: 0) {
+                    if model.filter == .today {
+                        // One list, in the order of the day.
+                        rows("today", open.filter(isToday).sorted { ($0.start ?? .max, $0.title) < ($1.start ?? .max, $1.title) })
+                        if count(.today) == 0 { note("Nothing planned for today yet. Set a task\u{2019}s day to today and it shows here.") }
+                    } else {
+                        let waiting = model.filter == .all && focusDay >= today ? open.filter { $0.day == focusDay && ($0.start == nil || $0.minutes == 0) } : []
+                        if !waiting.isEmpty {
+                            ListHead(name: "Needs a time", count: waiting.count, color: Color(hex: "#ffd166"), ink: Color(hex: "#ffe1a0"))
+                            rows("waiting", waiting)
+                        }
+                        ForEach(model.data.areas.filter(\.task)) { area in
+                            let list = open.filter { $0.area == area.key && passes($0) }.sorted { ($0.day ?? $0.due ?? .max) < ($1.day ?? $1.due ?? .max) }
+                            if model.filter == .all || !list.isEmpty { AreaSection(model: model, area: area, tasks: list, folded: fold(area.key)) }
+                        }
+                        if model.filter != .all, open.filter(passes).isEmpty { note(model.filter == .past ? "Nothing is behind." : "Every task has a time.") }
                     }
-                    ForEach(model.data.areas.filter(\.task)) { area in AreaSection(model: model, area: area, tasks: tasks.filter { $0.area == area.key }, folded: fold(area.key)) }
+                    if !done.isEmpty {
+                        ListHead(name: "Done today", count: done.count, color: Color.sky, ink: Color.mute)
+                        rows("done", done)
+                    }
                     if let p = model.craft.problem { Text(p).font(Theme.text(13)).foregroundStyle(Color(hex: "#ff9db8")).padding(12) }
-                    if model.data.tasks.isEmpty {
-                        Text("Press + on an area to add a task, or connect Craft in Settings, under Accounts.")
-                            .font(Theme.text(13)).foregroundStyle(Color.mute).padding(12)
-                    }
+                    if model.data.tasks.isEmpty { note("Press + on an area to add a task, or connect Craft in Settings, under Accounts.") }
                 }
-                .padding(EdgeInsets(top: 10, leading: 8, bottom: 40, trailing: 8))
+                .padding(EdgeInsets(top: 5, leading: 8, bottom: 40, trailing: 8))
             }
             .scrollIndicators(.never)
         }
     }
 
+    /// The same task can be in two lists, so each row is known by its list as well.
+    private func rows(_ list: String, _ tasks: [OrchidTask]) -> some View { RowList(model: model, name: list, tasks: tasks).id(list) }
+    private func note(_ t: String) -> some View { Text(t).font(Theme.text(13)).foregroundStyle(Color.mute).fixedSize(horizontal: false, vertical: true).padding(12) }
+
     private func fold(_ key: String) -> Binding<Bool> {
-        Binding(get: { folded.split(separator: ",").contains(Substring(key)) }, set: { on in
-            var keys = Set(folded.split(separator: ",").map(String.init))
-            if on { keys.insert(key) } else { keys.remove(key) }
-            folded = keys.sorted().joined(separator: ",")
+        func has(_ list: String) -> Bool { list.split(separator: ",").contains(Substring(key)) }
+        func with(_ list: String, _ on: Bool) -> String { (list.split(separator: ",").map(String.init).filter { $0 != key } + (on ? [key] : [])).sorted().joined(separator: ",") }
+        return Binding(get: {
+            if model.filter != .all { return tucked.contains(key) }
+            return has(folded) || (!has(opened) && !model.data.tasks.contains { $0.area == key && !$0.isDone && isToday($0) })
+        }, set: { on in
+            if model.filter != .all { if on { tucked.insert(key) } else { tucked.remove(key) }; return }
+            folded = with(folded, on); opened = with(opened, !on)
         })
     }
 }
 
+private struct FilterButton: View {
+    let name: String, count: Int, on: Bool, tight: Bool
+    let action: () -> Void
+    @State private var over = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(name).font(Theme.text(13.5, on ? .semibold : .regular))
+                if count > 0, !tight { Text("\(count)").font(Theme.text(12)).monospacedDigit().opacity(0.7) }
+            }
+            .lineLimit(1).fixedSize().foregroundStyle(on || over ? Color.white : Color.mute)
+            .frame(maxWidth: .infinity, minHeight: 30).background(Color.sky.opacity(on ? 0.2 : over ? 0.12 : 0), in: .capsule).contentShape(.capsule)
+        }
+        .buttonStyle(.plain).focusable(false).onHover { over = $0 }.accessibilityLabel(name)
+    }
+}
+
+/// What's left of the day after what's planned.
+private struct FreeLine: View {
+    let model: AppModel, day: Int
+    var body: some View {
+        let r = model.room(day)
+        HStack(spacing: 8) {
+            Text(r.free > 0 ? Clock.length(r.free) + " free" : r.planned > 0 && r.over == 0 ? "Fully planned" : "No free time").fontWeight(.semibold).foregroundStyle(.white)
+            if r.planned > 0 { Text(Clock.length(r.planned) + " planned").foregroundStyle(Color.mute) }
+            if r.over > 0 { Text(Clock.length(r.over) + " won\u{2019}t fit").foregroundStyle(Color(hex: "#ff9db8")) }
+            Spacer(minLength: 0)
+        }
+        .font(Theme.text(13.5)).monospacedDigit().lineLimit(1).padding(.horizontal, 18)
+    }
+}
+
+private struct ListHead: View {
+    let name: String, count: Int, color: Color, ink: Color
+    var body: some View {
+        HStack { Text(name); Text("\(count)").opacity(0.8) }.font(Theme.text(13, .semibold)).foregroundStyle(ink)
+            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).background(color.opacity(0.13), in: .rect(cornerRadius: 9)).padding(.top, 5)
+    }
+}
+
+/// Rows of tasks, 30 at first and more when asked.
+private struct RowList: View {
+    let model: AppModel, name: String, tasks: [OrchidTask]
+    @State private var most = 30
+    @State private var over = false
+    private struct Listed: Identifiable { let id: String, task: OrchidTask }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(tasks.prefix(most).map { Listed(id: name + $0.id.uuidString, task: $0) }) { TaskRow(model: model, task: $0.task) }
+            if tasks.count > most {
+                Button { most += 30 } label: { Text("Show \(min(30, tasks.count - most)) more of \(tasks.count - most)").font(Theme.text(12.5, .medium)).foregroundStyle(over ? .white : Color.mute).padding(.horizontal, 32).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).contentShape(.rect) }
+                    .buttonStyle(.plain).focusable(false).onHover { over = $0 }
+            }
+        }
+    }
+}
+
+/// An area's name and its tasks.
 struct AreaSection: View {
     let model: AppModel
     let area: Area
@@ -67,35 +146,36 @@ struct AreaSection: View {
     @State private var title = ""
     @FocusState private var typing: Bool
 
-    var body: some View {
+    @ViewBuilder var body: some View {
         let color = Color(hex: area.color), open = !folded && (!tasks.isEmpty || adding)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                Button { withAnimation(.snappy(duration: 0.18)) { folded.toggle() } } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.mute).rotationEffect(.degrees(open ? 90 : 0)).opacity(tasks.isEmpty ? 0 : 1)
-                        RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 8, height: 8)
-                        Text(area.name).lineLimit(1)
-                        Text(tasks.isEmpty ? "No tasks" : "\(tasks.filter { !$0.isDone }.count)").foregroundStyle(Color.mute).fontWeight(.medium).fixedSize()
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.leading, 9).frame(height: 30).contentShape(.rect)
+        HStack(spacing: 0) {
+            Button { withAnimation(.snappy(duration: 0.18)) { folded.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.mute).rotationEffect(.degrees(open ? 90 : 0)).opacity(tasks.isEmpty ? 0 : 1)
+                    RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 8, height: 8)
+                    Text(area.name).lineLimit(1)
+                    Text(tasks.isEmpty ? "No next task" : "\(tasks.count)").foregroundStyle(Color.mute).fontWeight(.medium).fixedSize()
+                    Spacer(minLength: 0)
+                    let time = tasks.reduce(0) { $0 + $1.minutes }
+                    if time > 0 { Text(Clock.length(time)).foregroundStyle(Color.mute).fontWeight(.medium).monospacedDigit().fixedSize() }
                 }
-                .buttonStyle(.plain).focusable(false)
-                Button { folded = false; adding = true; typing = true } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.mute).frame(width: 30, height: 30).contentShape(.rect) }
-                    .buttonStyle(.plain).focusable(false).help("Add a task to \(area.name)")
+                .padding(.leading, 9).frame(height: 30).contentShape(.rect)
             }
-            .font(Theme.text(13, .semibold))
-            .background(color.opacity(over ? 0.21 : 0.13), in: .rect(cornerRadius: 9))
-            .onHover { over = $0 }
-            if open {
-                ForEach(tasks) { TaskRow(model: model, task: $0) }
-                if adding {
-                    TextField("New task", text: $title).textFieldStyle(.plain).focused($typing).padding(.horizontal, 32).frame(height: 34)
-                        .onSubmit { model.addTask(title, area: area.key); if title.isEmpty { adding = false }; title = "" }
-                        .onExitCommand { adding = false; title = "" }
-                        .onChange(of: typing) { if !typing { model.addTask(title, area: area.key); title = ""; adding = false } }
-                }
+            .buttonStyle(.plain).focusable(false)
+            Button { folded = false; adding = true; typing = true } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.mute).frame(width: 30, height: 30).contentShape(.rect) }
+                .buttonStyle(.plain).focusable(false).help("Add a task to \(area.name)")
+        }
+        .font(Theme.text(13, .semibold))
+        .background(color.opacity(over ? 0.21 : 0.13), in: .rect(cornerRadius: 9))
+        .onHover { over = $0 }
+        .padding(.top, 5)
+        if open {
+            RowList(model: model, name: area.key, tasks: tasks)
+            if adding {
+                TextField("New task", text: $title).textFieldStyle(.plain).focused($typing).padding(.horizontal, 32).frame(height: 34)
+                    .onSubmit { model.addTask(title, area: area.key); if title.isEmpty { adding = false }; title = "" }
+                    .onExitCommand { adding = false; title = "" }
+                    .onChange(of: typing) { if !typing { model.addTask(title, area: area.key); title = ""; adding = false } }
             }
         }
     }
@@ -131,10 +211,10 @@ struct TaskRow: View {
                 Text(task.title).strikethrough(task.isDone).underline(overTitle && !task.isDone, color: Color.sky.opacity(0.5)).foregroundStyle(task.isDone ? Color.mute : .white).padding(.top, 5).onHover { overTitle = $0 }.frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 3) {
                     chip(task.minutes == 0 ? "Time" : Clock.length(task.minutes), set: task.minutes > 0) {
-                        ForEach([15, 30, 45, 60, 90, 120, 180], id: \.self) { m in Button(Clock.length(m)) { model.change(task.id) { $0.minutes = m } } }
+                        ForEach([15, 20, 30, 45, 60, 90, 120, 180], id: \.self) { m in Button(Clock.length(m)) { model.change(task.id) { $0.minutes = m } } }
                         if task.minutes > 0 { Divider(); Button("No time") { model.change(task.id) { $0.minutes = 0 } } }
                     }
-                    chip(task.day.map(name) ?? "Day", set: task.day != nil) { days { d in model.change(task.id) { $0.day = d; $0.start = nil } } }
+                    chip(task.day.map(name) ?? "Day", set: task.day != nil, late: (task.day ?? .max) < model.today) { days { d in model.change(task.id) { $0.day = d; $0.start = nil } } }
                     chip(task.due.map { "due " + name($0) } ?? "Due", set: task.due != nil, late: (task.due ?? .max) < model.today) { days { d in model.change(task.id) { $0.due = d } } }
                     if let day = task.day {
                         chip(task.start.map(Clock.short) ?? "Start", set: task.start != nil) {

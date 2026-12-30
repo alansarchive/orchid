@@ -16,6 +16,12 @@ PEOPLE = [("Jordan Lee", "jordan@example.com"), ("Jo Park", "jo.park@example.com
 TASKS = [{"id": f"0000000{i}-0000-4000-8000-000000000000", "markdown": t, "taskInfo": {"state": "todo", **x}, "location": {"type": "document", "documentId": "d1", "title": "School"}} for i, (t, x) in enumerate([
     ("Read [chapter 4](https://example.com) - 45 min", {"scheduleDate": (datetime.now() - timedelta(hours=4)).strftime("%Y-%m-%d")}), ("Send the **draft**", {"deadlineDate": "2030-01-05"}), ("**Call the bank - 20 min**", {}), ("Run 5-10 min", {})])]
 
+# Years of old tasks, as a real Craft has: they mustn't hold anything up.
+TASKS += [{"id": f"1{i:07d}-0000-4000-8000-000000000000", "markdown": f"Old note number {i} about the reading, the hall and what to ask the office next time, with [a link](https://example.com/{i}) and   more", "taskInfo": {"state": "todo" if i % 3 else "done"},
+           "completedAt": None if i % 3 else iso(now - timedelta(days=i % 120)), "location": {"type": "document", "documentId": f"old{i % 200}", "title": f"Attic {i % 200}"}} for i in range(4000)]
+# Craft can list a repeating task twice.
+TASKS.append(TASKS[-1])
+
 def shown():
     out = [e for e in events.values() if "recurrence" not in e]
     if "UNTIL" not in series["recurrence"][0]:
@@ -33,6 +39,10 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0); body = json.loads(self.rfile.read(n)) if n else {}
         m = self.command
         if p[0] == "calendar" and m != "GET": print("CHANGE", m, "/".join(p[3:]), "sendUpdates=" + q.get("sendUpdates", "?"), json.dumps(body, sort_keys=True), flush=True)
+        if p[0] == "craft" and p[-1] == "blocks":
+            if m != "GET": print("CRAFT PAGE CHANGED", flush=True)
+            def b(t, **k): return {"type": "text", "id": uuid.uuid4().hex, "markdown": t, **k}
+            return self.send({"type": "page", "id": q["id"], "title": {"markdown": "A page"}, "content": [b("## Where it's going", textStyle="h2"), b("A **calmer** [spring](https://example.com)"), b("Not a thought", listStyle="task"), b("What's on the horizon", textStyle="h2"), b("- March 2027: hand it over", listStyle="bullet")]})
         if p[0] == "craft":
             if m == "PUT":
                 for t in body["tasksToUpdate"]:

@@ -8,15 +8,19 @@ struct RootView: View {
         ZStack(alignment: .topLeading) {
             WindowGlass().ignoresSafeArea()
             Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, panel: model.panelShown, width: model.panelWidth, view: model.view, month: model.month, day: model.dayOpen)
+            if model.place == .back { PageRoom(sidebar: model.sidebarShown) { BackPage(model: model) }.transition(.opacity) }
+            if model.place == .ahead { PageRoom(sidebar: model.sidebarShown) { AheadPage(model: model) }.transition(.opacity) }
             if !model.sidebarShown { SidebarEdge(model: model) }
+            if model.ahead.looking != nil { LookAhead(model: model).transition(.opacity).zIndex(9) }
             if model.helpShown { HelpCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
             if model.updater.asking, !model.presenting { UpdateCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).transition(.opacity) }
+            if let t = model.asking, !model.presenting { TookPill(model: model, task: t).id(t.id).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).transition(.move(edge: .bottom).combined(with: .opacity)) }
             if model.presenting { PresentView(model: model).transition(.identity).zIndex(10) }
         }
         .ignoresSafeArea()
         .orchidStyle()
         .preferredColorScheme(.dark)
-        .background(WindowSetup(showButtons: (model.sidebarShown || model.sidebarPeek) && !model.presenting, inset: model.sidebarShown ? 0 : Theme.gap))
+        .background(WindowSetup(peek: model.sidebarPeek && !model.sidebarShown, away: model.presenting))
         .confirmationDialog(model.question?.new == nil ? "Delete a repeating event" : "Change a repeating event",
                             isPresented: Binding(get: { model.question != nil }, set: { if !$0 { model.answer(nil) } })) {
             Button("Just this one") { model.answer(.this) }
@@ -35,6 +39,25 @@ struct RootView: View {
         .background(Color.clear.alert("Updates", isPresented: Binding(get: { model.updater.word != nil }, set: { if !$0 { model.updater.word = nil } })) {
             Button("OK") { model.updater.word = nil }
         } message: { Text(model.updater.word ?? "") })
+    }
+}
+
+/// Holds Back or Ahead beside the sidebar. The page is only moved during the slide, at its full width,
+/// and laid out again once: at the start when it gets wider, at the end when it gets narrower.
+struct PageRoom<Page: View>: View {
+    let sidebar: Bool
+    @ViewBuilder let page: Page
+    @State private var tight: Bool?
+    var body: some View {
+        page
+            .padding(EdgeInsets(top: Theme.gap, leading: Theme.gap, bottom: Theme.gap, trailing: Theme.gap + (tight ?? sidebar ? Theme.sidebar - Theme.gap : 0)))
+            .transaction(value: tight) { $0.animation = nil }
+            .geometryGroup()
+            .offset(x: sidebar ? Theme.sidebar - Theme.gap : 0)
+            .task(id: sidebar) {
+                if sidebar { try? await Task.sleep(for: .milliseconds(300)); if Task.isCancelled { return } }
+                if tight != sidebar { tight = sidebar }
+            }
     }
 }
 
@@ -170,7 +193,9 @@ struct Sidebar: View {
     var body: some View {
         VStack(spacing: 6) {
             Spacer().frame(height: 54)
-            SideButton("calendar", "Calendar", on: true) { model.goToday() }
+            SideButton("clock.arrow.circlepath", "Back (1)", on: model.place == .back) { model.openBack() }
+            SideButton("calendar", "Calendar (2)", on: model.place == .now) { if model.place == .now { model.goToday() } else { model.place = .now } }
+            SideButton("binoculars", "Ahead (3)", on: model.place == .ahead) { model.openAhead() }
             Spacer()
             if model.updater.state == .ready, !model.updater.asking { SideButton("arrow.down.circle.fill", "Update Orchid") { model.updater.asking = true } }
             SideButton("arrow.clockwise", "Refresh (R)", turns: model.refreshes) { model.refreshes += 1; model.reload() }
@@ -229,7 +254,8 @@ struct SidebarEdge: View {
         wait?.cancel()
         wait = Task {
             try? await Task.sleep(for: .milliseconds(on ? 70 : 220))
-            guard !Task.isCancelled else { return }
+            // Toggled in the meantime: there's nothing to bring out any more.
+            guard !Task.isCancelled, !(on && model.sidebarShown) else { return }
             withAnimation(.snappy(duration: on ? 0.15 : 0.12)) { model.sidebarPeek = on }
         }
     }
@@ -252,6 +278,7 @@ struct SidebarEdge: View {
         // One place to watch, the edge and the sidebar together: with two, the sidebar coming over the edge told the edge the mouse had left.
         .contentShape(.rect)
         .onHover { peek($0) }
+        .onDisappear { wait?.cancel() }
     }
 }
 
@@ -296,47 +323,75 @@ struct WindowGlass: View {
 }
 
 struct WindowSetup: NSViewRepresentable {
-    let showButtons: Bool
-    /// How far in the sidebar floats, when it's only out for a moment.
-    let inset: CGFloat
+    /// The sidebar is out for a moment, floating a little way in.
+    let peek: Bool
+    /// Nothing but the picture shows, in Present.
+    let away: Bool
     func makeNSView(context: Context) -> NSView { NSView() }
     func updateNSView(_ v: NSView, context: Context) {
-        let show = showButtons
         DispatchQueue.main.async {
             guard let w = v.window else { return }
             w.isOpaque = false; w.backgroundColor = .clear
             w.titlebarAppearsTransparent = true
             w.isMovableByWindowBackground = false
-            for b in Lights.all { w.standardWindowButton(b)?.isHidden = !show }
-            context.coordinator.keep(w, inset: inset)
+            Lights.shared.keep(w, peek: peek, away: away)
         }
     }
-    func makeCoordinator() -> Lights { Lights() }
 
     /// Keeps the three window dots centred over the sidebar's icons, with the same room left, right and above.
+    /// They are part of the sidebar: it takes them along, frame by frame, and they're gone when it is.
     @MainActor final class Lights: NSObject {
         static let all = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
         private weak var window: NSWindow?
-        private var inset: CGFloat = 0
-        func keep(_ w: NSWindow, inset: CGFloat) {
-            self.inset = inset
+        static let shared = Lights()
+        private var out: CGFloat = 1, peek = false, away = false
+        /// How much of the sidebar shows, from 0 to 1.
+        func follow(_ part: CGFloat) { if part != out { out = part; place() } }
+        func keep(_ w: NSWindow, peek: Bool, away: Bool) {
+            let comes = peek && !self.peek && out == 0
+            self.peek = peek; self.away = away
             if window == nil {
                 window = w
                 for b in Self.all.compactMap({ w.standardWindowButton($0) }) {
                     b.postsFrameChangedNotifications = true
-                    NotificationCenter.default.addObserver(self, selector: #selector(place), name: NSView.frameDidChangeNotification, object: b)
+                    NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSView.frameDidChangeNotification, object: b)
                 }
                 for n in [NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification, NSWindow.didBecomeKeyNotification] { NotificationCenter.default.addObserver(self, selector: #selector(place), name: n, object: w) }
             }
-            place()
+            place(); moved()
+            guard comes, !away else { return }
+            // They come out with the floating sidebar.
+            for b in Self.all.compactMap({ w.standardWindowButton($0) }) {
+                b.alphaValue = 0
+                NSAnimationContext.runAnimationGroup { $0.duration = 0.15; b.animator().alphaValue = 1 }
+            }
         }
+        /// The window puts its dots back whenever it lays itself out, one by one, and again once they come out of hiding.
+        @objc private func moved() {
+            guard !placing else { return }
+            place()
+            guard !again else { return }
+            again = true
+            DispatchQueue.main.async { [weak self] in self?.again = false; self?.place() }
+        }
+        private var placing = false, again = false
         @objc private func place() {
-            guard let w = window, !w.styleMask.contains(.fullScreen) else { return }
+            guard let w = window, !placing else { return }
+            placing = true
+            defer { placing = false }
+            let full = w.styleMask.contains(.fullScreen), floats = out == 0 && peek, seen: CGFloat = full || floats ? 1 : out
+            for b in Self.all.compactMap({ w.standardWindowButton($0) }) {
+                let hide = !full && (away || seen == 0)
+                if b.isHidden != hide { b.isHidden = hide }
+                if !floats, b.alphaValue != seen { b.alphaValue = seen }
+            }
+            guard !full else { return }
+            let inset = floats ? Theme.gap : 0, shift = floats ? 0 : -(Theme.sidebar * (1 - out)).rounded()
             for (i, b) in Self.all.enumerated() {
                 guard let b = w.standardWindowButton(b), let box = b.superview else { continue }
                 let s = b.frame.size, step = s.width + 6, room = (Theme.sidebar - step * 2 - s.width) / 2
                 let top = room + inset
-                let o = NSPoint(x: room + inset + step * CGFloat(i), y: box.isFlipped ? top : box.bounds.height - top - s.height)
+                let o = NSPoint(x: shift + room + inset + step * CGFloat(i), y: box.isFlipped ? top : box.bounds.height - top - s.height)
                 if abs(b.frame.minX - o.x) > 0.1 || abs(b.frame.minY - o.y) > 0.1 { b.setFrameOrigin(o) }
             }
         }

@@ -11,6 +11,21 @@ enum Painting {
         run(cg, w, h, size, paint)
         return cg.makeImage()
     }
+    /// The same, in memory the screen reads as it is. An ordinary picture is copied and has its colours converted on the main thread when it's shown.
+    static func surface(_ size: CGSize, _ scale: CGFloat, _ paint: (CGSize) -> Void) -> IOSurface? {
+        let w = max(1, Int((size.width * scale).rounded())), h = max(1, Int((size.height * scale).rounded()))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let s = IOSurface(properties: [.width: w, .height: h, .bytesPerElement: 4, .pixelFormat: 0x42475241 as UInt32]) else { return nil }
+        IOSurfaceSetValue(s, kIOSurfaceColorSpace, space.name ?? CGColorSpace.sRGB)
+        s.lock(options: [], seed: nil)
+        defer { s.unlock(options: [], seed: nil) }
+        guard let cg = CGContext(data: s.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: s.bytesPerRow, space: space,
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        cg.clear(CGRect(x: 0, y: 0, width: w, height: h))
+        run(cg, w, h, size, paint)
+        cg.flush()
+        return s
+    }
     /// Top-left is the origin, as in the app's flipped views.
     static func run(_ cg: CGContext, _ w: Int, _ h: Int, _ size: CGSize, _ paint: (CGSize) -> Void) {
         cg.translateBy(x: 0, y: CGFloat(h)); cg.scaleBy(x: CGFloat(w) / size.width, y: -CGFloat(h) / size.height)
@@ -59,7 +74,7 @@ class PictureView: FlippedView {
         let order = asked, round = epoch, size = CGSize(width: wantedWidth, height: bounds.height), hold = holds
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2, paint = painter()
         Self.painters.addOperation { [weak self] in
-            let s = Self.picture(size, scale, paint)
+            let s = Painting.surface(size, scale, paint)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.busy = false
@@ -77,7 +92,7 @@ class PictureView: FlippedView {
         let scale = window?.backingScaleFactor ?? 2
         // Anything still being painted is older than this.
         epoch += 1
-        if let s = Self.picture(bounds.size, scale, painter()) { show(s, bounds.width) }
+        if let s = Painting.surface(bounds.size, scale, painter()) { show(s, bounds.width) }
     }
     /// Empty again, to be used for something else.
     func wipe() {
@@ -97,19 +112,4 @@ class PictureView: FlippedView {
         if let h = held, s.width >= h.width - 0.5 { held = nil; show(h.surface, h.width) }
     }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); if wantedWidth > 0 { repaint(at: wantedWidth) } }
-
-    private static func picture(_ size: CGSize, _ scale: CGFloat, _ paint: (CGSize) -> Void) -> IOSurface? {
-        let w = max(1, Int((size.width * scale).rounded())), h = max(1, Int((size.height * scale).rounded()))
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let s = IOSurface(properties: [.width: w, .height: h, .bytesPerElement: 4, .pixelFormat: 0x42475241 as UInt32]) else { return nil }
-        IOSurfaceSetValue(s, kIOSurfaceColorSpace, space.name ?? CGColorSpace.sRGB)
-        s.lock(options: [], seed: nil)
-        defer { s.unlock(options: [], seed: nil) }
-        guard let cg = CGContext(data: s.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: s.bytesPerRow, space: space,
-                                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
-        cg.clear(CGRect(x: 0, y: 0, width: w, height: h))
-        Painting.run(cg, w, h, size, paint)
-        cg.flush()
-        return s
-    }
 }

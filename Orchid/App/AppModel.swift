@@ -3,11 +3,14 @@ import AppKit
 import Observation
 
 enum MainView { case week, month }
+/// The pages in the sidebar: where you've been, now, and where you're going.
+enum Place { case back, now, ahead }
 enum TaskFilter: String, CaseIterable { case all = "All", today = "Today", past = "Past", untimed = "No time" }
 
 @MainActor @Observable
 final class AppModel {
     // What's on screen
+    var place: Place = .now
     var view: MainView = .week
     var dayOpen = false
     var selected = Day.today
@@ -34,6 +37,8 @@ final class AppModel {
 
     // Data
     var data: OrchidData { didSet { if !DemoCalendarSource.isOn { store.save(data) }; revision += 1 } }
+    /// What you did, for Back.
+    var log: LogData { didSet { if !DemoCalendarSource.isOn, log != oldValue { store.save(log, "log") } } }
     var access: CalendarAccess = .waiting
     var calendars: [CalendarInfo] = []
     var hidden: Set<String> { didSet { UserDefaults.standard.set(Array(hidden), forKey: "hiddenCalendars"); revision += 1 } }
@@ -49,6 +54,7 @@ final class AppModel {
     let accounts = GoogleAccounts()
     let people = People()
     let craft = Craft()
+    let ahead = Ahead()
     let updater = Updater()
     @ObservationIgnored private var craftRead = Date.distantPast
     /// Tasks on their way to Craft. What Craft says about them has to wait.
@@ -74,6 +80,7 @@ final class AppModel {
         hidden = Set(d.stringArray(forKey: "hiddenCalendars") ?? [])
         defaultCalendar = d.string(forKey: "defaultCalendar")
         data = DemoCalendarSource.isOn ? .demo : store.load()
+        log = DemoCalendarSource.isOn ? .demo : store.load("log", or: LogData())
         problem = store.problem
     }
 
@@ -276,12 +283,24 @@ final class AppModel {
         edit(&now)
         guard now != was else { return }
         data.tasks[i] = now
+        noteMoves()
         send(now, was: was)
         if detail?.task?.id == id {
             detail = real(data.tasks[i].day ?? -1).first { $0.id == id.uuidString }
         }
     }
-    func toggle(_ id: UUID) { change(id) { $0.doneAt = $0.doneAt == nil ? Date() : nil } }
+    func toggle(_ id: UUID) {
+        change(id) { $0.doneAt = $0.doneAt == nil ? Date() : nil }
+        guard let t = data.tasks.first(where: { $0.id == id }) else { return }
+        if t.isDone { if !presenting, (log.times[t.key]?.took ?? 0) == 0 { asking = t } } else if asking?.id == id { asking = nil }
+    }
+    /// The task that was just ticked, while Orchid asks how long it took. Craft isn't told.
+    var asking: OrchidTask?
+    func took(_ minutes: Int) {
+        guard let t = asking else { return }
+        log.times[t.key] = .init(took: min(1440, max(1, minutes)), guess: t.minutes)
+        asking = nil
+    }
 
     func addTask(_ title: String, area: String) {
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -294,41 +313,31 @@ final class AppModel {
         guard craft.ready, Date().timeIntervalSince(craftRead) >= seconds else { return }
         craftRead = Date()
         Task {
-            do { let items = try await craft.read(); craft.problem = nil; take(items) }
+            do { let items = try await craft.read(); craft.problem = nil; await take(items) }
             catch { craft.problem = error.localizedDescription }
         }
     }
     private func craftChanged() {
         if craft.ready { readCraft(after: 0) } else { data.tasks.removeAll { $0.craft != nil } }
     }
-    private func take(_ items: [Craft.Item]) {
-        let old = Dictionary(data.tasks.compactMap { t in t.craft.map { ($0, t) } }, uniquingKeysWith: { a, _ in a })
-        let words = (data.craftWords ?? []).compactMap { w in (try? Regex(w.words).ignoresCase()).map { ($0, w.area) } }
-        // Only areas the task panel lists, or a task would be nowhere to be seen.
-        let listed = Set(data.areas.filter(\.task).map(\.key))
-        func area(_ i: Craft.Item, _ title: String) -> String {
-            if let a = data.craftAreas?[i.docID], listed.contains(a) { return a }
-            for text in [i.doc, title] {
-                if let w = words.first(where: { text.contains($0.0) }) { return listed.contains(w.1) ? w.1 : "misc" }
-                if let a = data.areas.first(where: { $0.task && text.localizedCaseInsensitiveContains($0.name) }) { return a.key }
-            }
-            return "misc"
-        }
-        let oldest = Date().addingTimeInterval(-60 * 86_400)
-        let new = items.compactMap { i -> OrchidTask? in
-            let was = old[i.id]
-            if sending[i.id] != nil { return was }
-            // Finished ones are kept for a while, to look back on.
-            guard i.state == "todo" || (i.state == "done" && (i.finished ?? .distantPast) > oldest) else { return nil }
-            let (title, minutes) = Craft.split(i.markdown)
-            var t = OrchidTask(id: was?.id ?? UUID(uuidString: i.id) ?? UUID(), title: title, area: area(i, title), minutes: minutes, day: i.day, due: i.due, craft: i.id)
-            t.start = was?.day == i.day ? was?.start : nil
-            t.doneAt = i.state == "done" ? i.finished : nil
-            return t
+    @ObservationIgnored private var takes = 0
+    private func take(_ items: [Craft.Item]) async {
+        takes += 1
+        let mine = takes, before = data
+        let found = await Task.detached(priority: .userInitiated) { Craft.tasks(items, in: before) }.value
+        // A newer answer is on its way.
+        guard mine == takes else { return }
+        // What you changed in the meantime stays as you made it.
+        func known(_ list: [OrchidTask]) -> [String: OrchidTask] { Dictionary(list.compactMap { t in t.craft.map { ($0, t) } }, uniquingKeysWith: { a, _ in a }) }
+        let was = known(before.tasks), now = known(data.tasks)
+        let new = found.compactMap { t -> OrchidTask? in
+            guard let id = t.craft else { return nil }
+            return sending[id] != nil || now[id] != was[id] ? now[id] : t
         }
         let all = data.tasks.filter { $0.craft == nil } + new
         guard all != data.tasks else { return }
         data.tasks = all
+        noteMoves()
         if let id = detail?.task?.id { detail = all.first { $0.id == id }.flatMap { t in real(t.day ?? -1).first { $0.id == t.id.uuidString } } }
     }
     private func send(_ now: OrchidTask, was: OrchidTask) {
@@ -352,7 +361,7 @@ final class AppModel {
             sending[id] = sending[id].flatMap { $0 > 1 ? $0 - 1 : nil }
             craftRead = Date()
             if let p = craft.problem { problem = p; craft.problem = nil }
-            if let items { take(items) }
+            if let items { await take(items) }
         }
     }
     @ObservationIgnored private var line: Task<Void, Never>?
@@ -590,13 +599,37 @@ final class AppModel {
 
     // MARK: Moving around
 
+    // Back: this week or month, and the ones before it.
+    var backMonth = false
+    var backOff = 0
+    func openBack() { finishEditing(); place = .back; ahead.read(self) }
+    func openAhead(_ area: String? = nil) { finishEditing(); ahead.area = area; place = .ahead; ahead.read(self) }
+    func moveBack(_ by: Int) {
+        let to = backOff + by
+        guard to <= 0, to >= backOff || (Back.range(backOff, month: backMonth, today: today).lowerBound > (log.first ?? today)) else { return }
+        backOff = to
+    }
+
+    /// Remembers when a task's day is pushed to a later one, for Back.
+    private func noteMoves() {
+        var moves = log.moves
+        for t in data.tasks where !t.isDone {
+            guard let day = t.day else { continue }
+            var m = moves[t.key] ?? LogData.Moves(day: day, count: 0, log: [])
+            if day > m.day { m.count += 1; m.log = Array((m.log + [.init(from: m.day, to: day, on: today)]).suffix(20)) }
+            m.day = day
+            moves[t.key] = m
+        }
+        if moves != log.moves { log.moves = moves }
+    }
+
     func openDay(_ day: Int? = nil) {
         if let day { selected = day }
         finishEditing(); view = .week; dayOpen = true
     }
     func closeDay() { finishEditing(); dayOpen = false }
     func goToday() {
-        selected = today; month = today
+        place = .now; selected = today; month = today
         if view == .week { if dayOpen { closeDay() }; grid?.goNow(animated: true) } else { show(.week); grid?.goNow(animated: false) }
     }
     /// From a day in the month to its week.
@@ -608,7 +641,7 @@ final class AppModel {
         } else { grid?.page(by) }
     }
     func show(_ v: MainView) {
-        dayOpen = false
+        place = .now; dayOpen = false
         finishEditing()
         if v == .month { month = selected }
         view = v
@@ -647,9 +680,28 @@ final class AppModel {
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if presenting { return PresentKeys.handle?(event) ?? false }
+        if ahead.looking != nil {
+            switch event.keyCode {
+            case 53: ahead.looking = nil
+            case 123: ahead.move(-1, self)
+            case 124: if ahead.question < 3 { ahead.move(1, self) }
+            default: break
+            }
+            return true
+        }
+        switch event.keyCode {
+        case 53 where place == .back && !helpShown: place = .now; return true
+        case 123 where place == .back: moveBack(-1); return true
+        case 124 where place == .back: moveBack(1); return true
+        case 53 where place == .ahead && !helpShown: if ahead.area != nil { ahead.area = nil } else { place = .now }; return true
+        case 123 where place == .ahead: ahead.step(-1, self); return true
+        case 124 where place == .ahead: ahead.step(1, self); return true
+        case 125, 126, 51, 117, 36: if place != .now { return false }
+        default: break
+        }
         switch event.keyCode {
         case 53: // Esc
-            if helpShown { helpShown = false } else if draft != nil || detail != nil { closePanel() } else if dayOpen { closeDay() } else if view == .month { show(.week) } else { return false }
+            if helpShown { helpShown = false } else if asking != nil { asking = nil } else if draft != nil || detail != nil { closePanel() } else if dayOpen { closeDay() } else if view == .month { show(.week) } else { return false }
             return true
         case 123: if view == .week { grid?.select(selected - 1) } else { page(-1) }; return true
         case 124: if view == .week { grid?.select(selected + 1) } else { page(1) }; return true
@@ -661,7 +713,21 @@ final class AppModel {
         case 36: grid?.showHovered(); return true
         default: break
         }
+        if place == .back {
+            switch key {
+            case "[": moveBack(-1); return true
+            case "]": moveBack(1); return true
+            case "w": backMonth = false; backOff = 0; return true
+            case "m": backMonth = true; backOff = 0; return true
+            case "1", "2", "3", "t", "r", "?": break
+            default: return false
+            }
+        }
+        if place == .ahead, !["1", "2", "3", "t", "r", "?"].contains(key) { return false }
         switch key {
+        case "1": openBack()
+        case "2": place = .now
+        case "3": openAhead()
         case " ":
             if event.isARepeat { return true }
             if view == .week, let p = grid?.pointOnNowLine() { present(from: p) }

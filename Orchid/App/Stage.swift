@@ -45,6 +45,7 @@ final class StageView: FlippedView {
         grip = PanelEdge(model: model)
         super.init(frame: .zero)
         wantsLayer = true
+        side.sizingOptions = []; panel.sizingOptions = []
         panelBox.wantsLayer = true
         panelBox.layer?.cornerCurve = .continuous
         panelBox.addSubview(panel)
@@ -242,6 +243,7 @@ final class StageView: FlippedView {
         show(side, out < 1)
         put(side, NSRect(x: -(Theme.sidebar * out).rounded(), y: 0, width: Theme.sidebar, height: h))
         side.alphaValue = 1 - out
+        WindowSetup.Lights.shared.follow(max(0, min(1, 1 - out)))
 
         put(back, c); put(rim, c)
         // Only what's on screen has to follow along. A week that's out of sight catches up a moment later, when nothing moves.
@@ -292,6 +294,8 @@ final class Part: NSHostingView<AnyView> {
     convenience init<V: View>(_ v: V) {
         self.init(rootView: AnyView(v.orchidStyle().environment(\.colorScheme, .dark)))
         safeAreaRegions = []
+        // Its place is set by hand, so nothing needs its smallest and largest size.
+        sizingOptions = [.intrinsicContentSize]
     }
 }
 

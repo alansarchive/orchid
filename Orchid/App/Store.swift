@@ -21,28 +21,33 @@ struct OrchidData: Codable {
 
 final class Store {
     static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(Bundle.main.bundleIdentifier ?? "orchid", isDirectory: true)
-    private var file: URL { Self.folder.appendingPathComponent("orchid.json") }
+    private func file(_ name: String) -> URL { Self.folder.appendingPathComponent(name + ".json") }
     private let queue = DispatchQueue(label: "orchid.store")
-    /// Set when the file couldn't be read. Nothing is saved then, so a file we don't understand is never overwritten.
+    /// Files that couldn't be read. Nothing is saved to them, so a file we don't understand is never overwritten.
+    private var unread: Set<String> = []
     private(set) var problem: String?
 
     init() {
         try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
     }
 
-    func load() -> OrchidData {
-        guard FileManager.default.fileExists(atPath: file.path) else { return OrchidData() }
+    func load() -> OrchidData { load("orchid", or: OrchidData()) }
+    func save(_ data: OrchidData) { save(data, "orchid") }
+
+    func load<T: Decodable>(_ name: String, or empty: T) -> T {
+        guard FileManager.default.fileExists(atPath: file(name).path) else { return empty }
         do {
-            return try JSONDecoder().decode(OrchidData.self, from: Data(contentsOf: file))
+            return try JSONDecoder().decode(T.self, from: Data(contentsOf: file(name)))
         } catch {
+            unread.insert(name)
             problem = "Orchid couldn't read its saved data, so changes aren't being saved. The file is untouched."
-            return OrchidData()
+            return empty
         }
     }
 
-    func save(_ data: OrchidData) {
-        guard problem == nil else { return }
-        let file = file
+    func save<T: Encodable>(_ data: T, _ name: String) {
+        guard !unread.contains(name) else { return }
+        let file = file(name)
         queue.async {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

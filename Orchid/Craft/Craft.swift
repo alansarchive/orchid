@@ -53,9 +53,45 @@ final class Craft {
         base = ""; key = ""; ready = false; count = nil; problem = nil; onChange()
     }
 
+    /// A page's lines, top to bottom, without its tasks. Only ever read.
+    func page(_ id: String) async throws -> [Line] {
+        let r = try await call("/blocks?maxDepth=-1&id=" + (id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-"))) ?? ""))
+        var out: [Line] = []
+        func walk(_ blocks: [[String: Any]]) {
+            for b in blocks {
+                let raw = b["markdown"] as? String ?? (b["title"] as? [String: Any])?["markdown"] as? String ?? ""
+                if b["listStyle"] as? String == "task" { continue }
+                for l in raw.components(separatedBy: "\n") {
+                    let t = l.trimmingCharacters(in: .whitespaces)
+                    if t.range(of: "^[-*+] \\[.\\]", options: .regularExpression) != nil { continue }
+                    let head = (b["textStyle"] as? String)?.range(of: "^h[1-6]$", options: .regularExpression) != nil || t.range(of: "^#{1,6} ", options: .regularExpression) != nil
+                    let words = Self.plain(t)
+                    if !words.isEmpty { out.append(Line(text: words, heading: head)) }
+                }
+                walk(b["content"] as? [[String: Any]] ?? [])
+            }
+        }
+        walk(r["content"] as? [[String: Any]] ?? r["blocks"] as? [[String: Any]] ?? r["items"] as? [[String: Any]] ?? [])
+        return out
+    }
+    struct Line: Equatable { var text: String, heading: Bool }
+    /// The words alone, without the marks for lists, links and bold.
+    nonisolated static func plain(_ s: String) -> String {
+        var t = s
+        for (a, b) in [("^\\s*(?:>\\s*)*(?:[-*+]\\s+|\\d+[.)]\\s+|#{1,6}\\s+)?", ""), ("</?[A-Za-z][^>]*>", ""), ("!?\\[([^\\]]*)\\]\\([^)]*\\)", "$1"), ("\\*\\*|__|~~|`|==", ""), ("(^|\\s)[*_](\\S[^*_]*)[*_](?=\\s|$|[.,;:!?])", "$1$2"), ("^[-*_]{3,}$", ""), ("\\\\([^\\w\\s])", "$1")] {
+            t = t.replacingOccurrences(of: a, with: b, options: .regularExpression)
+        }
+        for (a, b) in [("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] { t = t.replacingOccurrences(of: a, with: b) }
+        return t.trimmingCharacters(in: .whitespaces)
+    }
+
     // MARK: Asking Craft
 
     private func call(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> [String: Any] {
+        let data = try await answer(path, method: method, body: body)
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+    private func answer(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> Data {
         guard let url = URL(string: base + path) else { throw CalendarProblem("Craft isn't connected.") }
         var q = URLRequest(url: url, timeoutInterval: 25)
         q.httpMethod = method
@@ -72,7 +108,7 @@ final class Craft {
                 continue
             }
             switch status {
-            case 200..<300: return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            case 200..<300: return data
             case 401, 403: throw CalendarProblem("Craft didn't accept the key. Check the link and key in Settings, under Accounts.")
             case 404: throw CalendarProblem("Craft doesn't know that link any more. Check it in Settings, under Accounts.")
             default: throw CalendarProblem("Craft didn't answer (\(status)).")
@@ -82,7 +118,14 @@ final class Craft {
     }
 
     func read() async throws -> [Item] {
-        let r = try await call("/tasks?scope=all")
+        let data = try await answer("/tasks?scope=all")
+        // Years of tasks can come at once, so they're worked through away from the main thread.
+        let found = try await Task.detached(priority: .userInitiated) { try Self.items(data) }.value
+        count = found.count
+        return found
+    }
+    nonisolated private static func items(_ data: Data) throws -> [Item] {
+        let r = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         guard let items = r["items"] as? [[String: Any]] else { throw CalendarProblem("Craft's answer wasn't a list of tasks. The connection has to be the one for all documents.") }
         let found = items.compactMap { o -> Item? in
             guard let id = o["id"] as? String, let text = o["markdown"] as? String, let info = o["taskInfo"] as? [String: Any], let state = info["state"] as? String else { return nil }
@@ -92,8 +135,32 @@ final class Craft {
                         rest: Self.rest(info))
         }
         guard found.count == items.count || !found.isEmpty else { throw CalendarProblem("Craft's tasks came in a form Orchid doesn't know.") }
-        count = found.count
         return found
+    }
+
+    /// Craft's tasks as Orchid keeps them. Finished ones stay for a while, to look back on.
+    nonisolated static func tasks(_ items: [Item], in data: OrchidData) -> [OrchidTask] {
+        let old = Dictionary(data.tasks.compactMap { t in t.craft.map { ($0, t) } }, uniquingKeysWith: { a, _ in a })
+        let words = (data.craftWords ?? []).compactMap { w in (try? NSRegularExpression(pattern: w.words, options: .caseInsensitive)).map { ($0, w.area) } }
+        // Only areas the task panel lists, or a task would be nowhere to be seen.
+        let shown = data.areas.filter(\.task), listed = Set(shown.map(\.key))
+        func place(_ text: String) -> String? {
+            let all = NSRange(text.startIndex..., in: text)
+            if let w = words.first(where: { $0.0.firstMatch(in: text, range: all) != nil }) { return listed.contains(w.1) ? w.1 : "misc" }
+            return shown.first { text.localizedCaseInsensitiveContains($0.name) }?.key
+        }
+        var docs: [String: String?] = [:], seen = Set<String>()
+        let oldest = Date().addingTimeInterval(-60 * 86_400)
+        return items.compactMap { i in
+            guard i.state == "todo" || (i.state == "done" && (i.finished ?? .distantPast) > oldest), seen.insert(i.id).inserted else { return nil }
+            let (title, minutes) = split(i.markdown), was = old[i.id]
+            var area = data.craftAreas?[i.docID].flatMap { listed.contains($0) ? $0 : nil }
+            if area == nil { if docs[i.doc] == nil { docs[i.doc] = .some(place(i.doc)) }; area = docs[i.doc] ?? nil }
+            var t = OrchidTask(id: was?.id ?? UUID(uuidString: i.id) ?? UUID(), title: title, area: area ?? place(title) ?? "misc", minutes: minutes, day: i.day, due: i.due, craft: i.id)
+            t.start = was?.day == i.day ? was?.start : nil
+            t.doneAt = i.state == "done" ? i.finished : nil
+            return t
+        }
     }
 
     enum Change { case state(String), day(Int), due(Int), minutes(Int) }
