@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Measures the app's own motion: `-demo YES -bench YES` plays each one a few times, prints how evenly the frames came, and quits.
 @MainActor
@@ -36,12 +37,34 @@ final class Bench: NSObject {
                 act(i)
                 try? await Task.sleep(for: .seconds(seconds))
                 all += gaps; work += turns
-                try? await Task.sleep(for: .milliseconds(250))
+                try? await Task.sleep(for: .milliseconds(seconds < 0.1 ? 60 : 250))
             }
             // Counted against the screen's own pace, so a motion that's slow all the way through shows up.
-            let s = all.sorted(), pace = 1000 / Double(NSScreen.main?.maximumFramesPerSecond ?? 60)
+            guard !all.isEmpty else { return }
+            let s = all.sorted(), pace = 1000 / Double((view.window?.screen ?? NSScreen.main)?.maximumFramesPerSecond ?? 60)
             print(String(format: "BENCH %@: usual %.1f ms, 95%% %.1f ms, worst %.1f ms, missed %d of %d; own work worst %.1f ms, over 8 ms %d times", name, s[s.count / 2], s[Int(Double(s.count) * 0.95)], s.last!, s.reduce(0) { $0 + max(0, Int(($1 / pace).rounded()) - 1) }, Int(all.reduce(0, +) / pace), work.max() ?? 0, work.filter { $0 > 8 }.count))
             fflush(stdout)
+        }
+        // Many tasks coming and going at once, the way a first read of Craft brings them. It has to get to the end.
+        if UserDefaults.standard.string(forKey: "only") == "tasks" {
+            let few = Array(model.data.tasks.prefix(2)), areas = model.data.areas.filter(\.task).map(\.key)
+            func many(_ n: Int) -> [OrchidTask] {
+                (0..<75).map { i in
+                    var t = OrchidTask(title: String(repeating: "word \(i) ", count: 1 + (i * 7 + n) % 12), area: areas[(i * i + n) % areas.count], minutes: i % 3 * 15)
+                    if i % 5 < 2 { t.day = model.today + (i + n) % 4 - 1 }
+                    if i % 3 == 0 { t.due = model.today + i % 9 - 2 }
+                    if i % 2 == 0 { t.doneAt = Date().addingTimeInterval(-Double(i % 6) * 40_000) }
+                    return t
+                }
+            }
+            for i in 0..<60 {
+                await measure("tasks \(i)", 0.05) { k in
+                    let change = { model.data.tasks = k % 2 == 0 ? few + many(i) : few; model.filter = TaskFilter.allCases[(i / 4) % 4] }
+                    if i % 2 == 0 { withAnimation(.snappy(duration: 0.18), change) } else { change() }
+                    if i % 5 == 4 { model.toggleTasks() }
+                }
+            }
+            print("BENCH tasks came through"); fflush(stdout); exit(0)
         }
         // One motion again and again, to look at with `sample`: `-only week`, `day` or `edge`.
         if let only = UserDefaults.standard.string(forKey: "only") {
