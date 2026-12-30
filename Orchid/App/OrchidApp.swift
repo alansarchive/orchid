@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct OrchidCommands: Commands {
     let model: AppModel
     var body: some Commands {
+        CommandGroup(after: .appInfo) { Button("Check for Updates…") { model.updater.check(asked: true) } }
         CommandGroup(replacing: .newItem) {}
         CommandGroup(replacing: .undoRedo) {
             Button(model.undoName ?? "Undo") {

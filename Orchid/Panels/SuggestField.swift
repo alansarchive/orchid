@@ -41,7 +41,8 @@ struct SuggestField: View {
                     .accessibilityLabel(m.detail.isEmpty ? m.title : "\(m.title), \(m.detail)")
                     .onHover { if $0 { at = i } }
                 }
-                if let credit { Text(credit).font(.system(size: 11)).foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 6) }
+                // Google asks for its name in white, 12 points or more, wherever its places show.
+                if let credit { Text(credit).font(.system(size: 12, weight: .regular)).foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 10).padding(.top, 1).padding(.bottom, 4) }
             }
         }
         .background(Color.sky.opacity(0.07), in: .rect(cornerRadius: 10))

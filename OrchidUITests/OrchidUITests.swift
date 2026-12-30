@@ -40,6 +40,7 @@ final class OrchidUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Back to the week"].exists)
         app.typeKey(.escape, modifierFlags: []); sleep(1)
         app.typeKey("s", modifierFlags: []); app.typeKey("s", modifierFlags: .command); sleep(1); shot("4-only-calendar")
+        app.typeKey("p", modifierFlags: []); sleep(1); shot("4-plan-hidden"); app.typeKey("p", modifierFlags: [])
     }
 
     func test2DragMakesAnEvent() {

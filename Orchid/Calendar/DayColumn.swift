@@ -606,8 +606,8 @@ final class DayHeader: NSView {
         content.become(day, allDay: allDay)
         toolTip = allDay.map(\.title).joined(separator: "\n")
     }
-    func set(today: Bool, picked: Bool, big: Bool) {
-        content.set(today: today, picked: picked, big: big)
+    func set(today: Bool, picked: Bool, big: Bool, planHidden: Bool) {
+        content.set(today: today, picked: picked, big: big, planHidden: planHidden)
         rim.borderColor = Theme.sky.withAlphaComponent(picked ? 0.6 : 0.22).cgColor
     }
     func fit(maxWidth: CGFloat) -> NSSize { content.fit(maxWidth: maxWidth) }
@@ -636,14 +636,14 @@ final class DayHeader: NSView {
 final class DayHeaderText: FlippedView {
     private var day: Int
     private var allDay: [CalendarEvent]
-    private var today = false, picked = false, big = false
+    private var today = false, picked = false, big = false, planHidden = false
     init(day: Int, allDay: [CalendarEvent]) { self.day = day; self.allDay = allDay; super.init(frame: .zero) }
     required init?(coder: NSCoder) { fatalError() }
 
     func become(_ day: Int, allDay: [CalendarEvent]) { self.day = day; self.allDay = allDay; measured = nil; needsDisplay = true }
-    func set(today: Bool, picked: Bool, big: Bool) {
-        guard today != self.today || picked != self.picked || big != self.big else { return }
-        self.today = today; self.picked = picked; self.big = big; measured = nil; needsDisplay = true
+    func set(today: Bool, picked: Bool, big: Bool, planHidden: Bool) {
+        guard today != self.today || picked != self.picked || big != self.big || planHidden != self.planHidden else { return }
+        self.today = today; self.picked = picked; self.big = big; self.planHidden = planHidden; measured = nil; needsDisplay = true
     }
     private var measured: (max: CGFloat, size: NSSize)?
 
@@ -663,6 +663,7 @@ final class DayHeaderText: FlippedView {
         let style = NSMutableParagraphStyle(); style.lineBreakMode = .byTruncatingTail
         var lines = allDay.prefix(allDay.count > 4 ? 3 : 4).map(\.title)
         if allDay.count > 4 { lines.append("+\(allDay.count - 3) more") }
+        if planHidden { lines.insert("plan hidden", at: 0) }
         return lines.map { .init(string: $0, attributes: [.font: Theme.font(11), .foregroundColor: NSColor(hex: "#c9d6e6"), .paragraphStyle: style]) }
     }
 

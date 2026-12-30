@@ -352,7 +352,7 @@ final class CalendarGrid: NSView {
                 else { pill = DayHeader(day: i, allDay: model.allDay(i)); headerBox.addSubview(pill) }
                 headers[i] = pill
             }
-            pill.set(today: i == model.today, picked: !isDay && i == selected, big: isDay)
+            pill.set(today: i == model.today, picked: !isDay && i == selected, big: isDay, planHidden: model.noPlan.contains(i))
             let size = pill.fit(maxWidth: colW - 12)
             let x = CGFloat(i) * colW - offset.x + 6
             // Days under the floating toolbar step down below it.

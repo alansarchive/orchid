@@ -49,6 +49,7 @@ final class AppModel {
     let accounts = GoogleAccounts()
     let people = People()
     let craft = Craft()
+    let updater = Updater()
     @ObservationIgnored private var craftRead = Date.distantPast
     /// Tasks on their way to Craft. What Craft says about them has to wait.
     @ObservationIgnored private var sending: [String: Int] = [:]
@@ -125,6 +126,7 @@ final class AppModel {
         let m = Day.nowMinute, t = Day.today
         if m != minute { minute = m; weekGrid?.moveNow(); dayGrid?.moveNow() }
         refresh(after: 180)
+        updater.check()
         if t != today { today = t; revision += 1 }
     }
 
@@ -197,6 +199,14 @@ final class AppModel {
         data.areas.first { $0.key == key } ?? Area(key: key, name: "Miscellaneous", color: "#a9c3da", task: true)
     }
 
+    /// Days whose usual plan is put away, with P, so what's really on has the whole width.
+    private(set) var noPlan = Set(UserDefaults.standard.array(forKey: "noPlan") as? [Int] ?? [])
+    func hidePlan(_ day: Int) {
+        if noPlan.remove(day) == nil { noPlan.insert(day) }
+        if !DemoCalendarSource.isOn { UserDefaults.standard.set(noPlan.sorted(), forKey: "noPlan") }
+        revision += 1
+    }
+
     func routine(_ day: Int) -> [Block] {
         data.routine.filter { $0.days.contains(Day.weekday(day)) }.map {
             Block(id: "r\(day)-\($0.start)-\($0.title)", kind: .routine($0), title: $0.title, color: area($0.area).color, day: day, start: $0.start, end: $0.end)
@@ -227,7 +237,7 @@ final class AppModel {
         list += timed(day + 1).filter { $0.start < GridMetrics.end - 1440 && !here.contains($0.details) }.map {
             Block(id: $0.id, kind: .event($0), title: $0.title, color: $0.color, day: day, start: $0.start + 1440, end: min(GridMetrics.end, $0.end + 1440))
         }
-        return BlockLayout.day(routine: routine(day), real: list)
+        return BlockLayout.day(routine: noPlan.contains(day) ? [] : routine(day), real: list)
     }
     func calendarColor(_ id: String) -> String { calendars.first { $0.id == id }?.color ?? "#7aa7ff" }
 
@@ -627,6 +637,7 @@ final class AppModel {
         case "l": grid?.select(selected + 1)
         case "j": grid?.scrollHours(1)
         case "k": grid?.scrollHours(-1)
+        case "p": if view == .week { hidePlan(selected) }
         case "?": helpShown.toggle()
         default: return false
         }
