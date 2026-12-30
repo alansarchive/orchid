@@ -6,7 +6,7 @@ import AppKit
 struct Stage: NSViewRepresentable {
     let model: AppModel
     // Read here so a change to any of them comes through `updateNSView`.
-    let revision: Int, selected: Int, sidebar: Bool, panel: Bool, width: CGFloat, view: MainView, month: Int, day: Bool
+    let revision: Int, selected: Int, sidebar: Bool, chat: Bool, panel: Bool, width: CGFloat, view: MainView, month: Int, day: Bool
 
     func makeNSView(context: Context) -> StageView { StageView(model: model) }
     func updateNSView(_ v: StageView, context: Context) { v.update(revision: revision, selected: selected) }
@@ -23,12 +23,13 @@ final class StageView: FlippedView {
     private var flight = 0
     private let back = CardLayer(edge: false), rim = CardLayer(edge: true)
     private let month: MonthGrid
-    private let side: Part, bar: Part, line: Part, note: Part, panel: Part
+    private let side: Part, bar: Part, line: Part, note: Part, panel: Part, chat: Part
+    private let chatBox = FlippedView()
     private let panelBox = FlippedView()
     private let grip: PanelEdge
 
     /// The room left and right of the card, and how much of the panel shows.
-    private struct Room: Equatable { var left: CGFloat = 0, right: CGFloat = 0, panel: CGFloat = 0 }
+    private struct Room: Equatable { var left: CGFloat = 0, right: CGFloat = 0, panel: CGFloat = 0, chat: CGFloat = 0 }
     private var now = Room(), goal = Room(), from = Room()
     private var link: CADisplayLink?
     private var began: CFTimeInterval = 0
@@ -41,15 +42,17 @@ final class StageView: FlippedView {
         model.weekGrid = week; model.dayGrid = day
         close = Part.fitted(CloseDay(model: model))
         side = Part(Sidebar(model: model)); month = MonthGrid(model: model); model.monthGrid = month; bar = Part.fitted(Toolbar(model: model))
-        line = Part.fitted(LinePart(model: model)); note = Part.fitted(NotePart(model: model)); panel = Part(RightPanel(model: model))
+        line = Part.fitted(LinePart(model: model)); note = Part.fitted(NotePart(model: model)); panel = Part(RightPanel(model: model)); chat = Part(OrionPanel(model: model))
         grip = PanelEdge(model: model)
         super.init(frame: .zero)
         wantsLayer = true
-        side.sizingOptions = []; panel.sizingOptions = []
+        side.sizingOptions = []; panel.sizingOptions = []; chat.sizingOptions = []
+        chatBox.wantsLayer = true; chatBox.layer?.cornerCurve = .continuous; chatBox.isHidden = true
+        chatBox.addSubview(chat)
         panelBox.wantsLayer = true
         panelBox.layer?.cornerCurve = .continuous
         panelBox.addSubview(panel)
-        for v in [back, week, veil, dayCard, month, rim, bar, line, close, note, panelBox, grip, side] as [NSView] { addSubview(v) }
+        for v in [back, week, veil, dayCard, month, rim, bar, line, close, note, panelBox, grip, chatBox, side] as [NSView] { addSubview(v) }
         dayCard.wantsLayer = true
         dayCard.layer?.backgroundColor = Theme.raised.cgColor
         dayCard.layer?.cornerRadius = Theme.radius; dayCard.layer?.cornerCurve = .continuous
@@ -63,11 +66,15 @@ final class StageView: FlippedView {
     /// Below this the panel slides over the calendar instead of taking its room.
     private var narrow: Bool { bounds.width < 720 }
     /// Never so wide that the calendar is too small for its own toolbar.
-    private var panelWidth: CGFloat { min(model.panelWidth, max(240, narrow ? bounds.width - 60 : bounds.width - (model.sidebarShown ? Theme.sidebar : Theme.gap) - 352)) }
+    private var panelWidth: CGFloat { min(model.panelWidth, max(240, narrow ? bounds.width - 60 : bounds.width - left - 352)) }
+    /// The chat takes its own room, unless that leaves too little for the calendar.
+    private var floats: Bool { bounds.width < Theme.sidebar + Theme.chat + 352 + (model.panelShown ? 240 : Theme.gap) }
+    private var left: CGFloat { model.sidebarShown ? Theme.sidebar + (model.chatShown && !floats ? Theme.chat : 0) : Theme.gap }
     private var wanted: Room {
-        Room(left: model.sidebarShown ? Theme.sidebar : Theme.gap,
+        Room(left: left,
              right: model.panelShown && !narrow ? panelWidth : Theme.gap,
-             panel: model.panelShown ? panelWidth : 0)
+             panel: model.panelShown ? panelWidth : 0,
+             chat: model.chatShown ? Theme.chat : 0)
     }
     private func card(_ r: Room) -> NSRect { NSRect(x: r.left, y: Theme.gap, width: max(60, bounds.width - r.left - r.right), height: max(60, bounds.height - 2 * Theme.gap)) }
 
@@ -191,7 +198,7 @@ final class StageView: FlippedView {
         if began == 0 { began = link.timestamp }
         let t = min(1, max(0, (link.targetTimestamp - began) / 0.3)), e = CGFloat(1 - pow(1 - t, 3.4))
         func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { t == 1 ? b : a + (b - a) * e }
-        now = Room(left: mix(from.left, goal.left), right: mix(from.right, goal.right), panel: mix(from.panel, goal.panel))
+        now = Room(left: mix(from.left, goal.left), right: mix(from.right, goal.right), panel: mix(from.panel, goal.panel), chat: mix(from.chat, goal.chat))
         arrange()
         if t == 1 { stop() }
     }
@@ -230,6 +237,8 @@ final class StageView: FlippedView {
         if !model.tightBar { fullBar = bar.fit.width }
         let tight = card(goal).width < fullBar + 28
         if tight != model.tightBar { DispatchQueue.main.async { [model] in model.tightBar = tight } }
+        let over = floats
+        if over != model.chatFloats { DispatchQueue.main.async { [model] in model.chatFloats = over } }
     }
 
     private func arrange() {
@@ -239,11 +248,23 @@ final class StageView: FlippedView {
         func put(_ v: NSView, _ r: NSRect) { if v.frame != r { v.frame = r } }
         func show(_ v: NSView, _ on: Bool) { if v.isHidden == on { v.isHidden = !on } }
 
-        let out = 1 - (now.left - Theme.gap) / max(1, Theme.sidebar - Theme.gap)
+        let out = 1 - min(1, (now.left - Theme.gap) / max(1, Theme.sidebar - Theme.gap))
         show(side, out < 1)
         put(side, NSRect(x: -(Theme.sidebar * out).rounded(), y: 0, width: Theme.sidebar, height: h))
         side.alphaValue = 1 - out
         WindowSetup.Lights.shared.follow(max(0, min(1, 1 - out)))
+
+        // The chat comes out from beside the icons, and lies on a card of its own when it's over the calendar.
+        let part = now.chat / Theme.chat, float = floats
+        show(chatBox, part > 0)
+        put(chatBox, NSRect(x: Theme.sidebar - ((1 - part) * 40).rounded(), y: float ? Theme.gap : 0, width: Theme.chat, height: float ? h - 2 * Theme.gap : h))
+        put(chat, chatBox.bounds)
+        chatBox.alphaValue = part
+        if let l = chatBox.layer {
+            l.backgroundColor = float ? Theme.raised.cgColor : nil
+            l.cornerRadius = float ? Theme.radius : 0
+            l.shadowOpacity = float ? 0.45 : 0; l.shadowRadius = 24; l.shadowColor = .black
+        }
 
         put(back, c); put(rim, c)
         // Only what's on screen has to follow along. A week that's out of sight catches up a moment later, when nothing moves.

@@ -98,6 +98,24 @@ final class OrchidUITests: XCTestCase {
         XCTAssertTrue(block("Made by dragging").label.contains("21:30"), "Esc drops what was typed")
     }
 
+    /// Orion's chat, with a stand-in for Claude.
+    func test10Orion() {
+        launch(["-orionWith", URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Tools/fake_claude.py").path])
+        app.typeKey("c", modifierFlags: []); usleep(150_000); shot("30-chat-opening"); sleep(1); shot("30-chat")
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Message to Orion'")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        app.typeText("What does today look like?"); app.typeKey(.return, modifierFlags: [])
+        let said = app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'Would you like it' OR label CONTAINS 'Would you like it'")).firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 15), "the answer comes in, and Claude was told the calendar and tasks"); shot("31-answer")
+        app.typeText("fail"); app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'signed in to Claude' OR label CONTAINS 'signed in to Claude'")).firstMatch.waitForExistence(timeout: 10)); shot("32-not-signed-in")
+        app.typeKey(.escape, modifierFlags: []); sleep(1); shot("33-chat-closed")
+        app.typeKey("1", modifierFlags: []); app.typeKey("c", modifierFlags: []); sleep(1); shot("34-chat-on-back")
+        app.typeKey(.escape, modifierFlags: []); app.typeKey("2", modifierFlags: []); sleep(1)
+        window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2)).press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 720, dy: 640))); sleep(1)
+        app.typeKey("c", modifierFlags: []); sleep(1); shot("35-chat-narrow")
+    }
+
     func test3Present() {
         app.menuBars.menuBarItems["View"].click()
         app.menuItems["Present"].click(); sleep(3); shot("9-present")

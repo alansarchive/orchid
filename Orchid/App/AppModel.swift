@@ -18,6 +18,9 @@ final class AppModel {
     var month = Day.today
     var sidebarShown: Bool { didSet { UserDefaults.standard.set(sidebarShown, forKey: "sidebar") } }
     var sidebarPeek = false
+    /// The chat with Orion, beside the sidebar. In a small window it lies over the calendar.
+    var chatShown = false
+    var chatFloats = false
     var tasksShown: Bool { didSet { UserDefaults.standard.set(tasksShown, forKey: "tasks") } }
     var panelWidth: CGFloat { didSet { UserDefaults.standard.set(Double(panelWidth), forKey: "panelWidth") } }
     /// The block open in the right panel. `draft` is the editable copy when it's an event.
@@ -56,6 +59,7 @@ final class AppModel {
     let craft = Craft()
     let ahead = Ahead()
     let updater = Updater()
+    let orion = Orion()
     @ObservationIgnored private var craftRead = Date.distantPast
     /// Tasks on their way to Craft. What Craft says about them has to wait.
     @ObservationIgnored private var sending: [String: Int] = [:]
@@ -134,6 +138,7 @@ final class AppModel {
         if m != minute { minute = m; weekGrid?.moveNow(); dayGrid?.moveNow() }
         refresh(after: 180)
         updater.check()
+        orion.rest(open: chatShown)
         if t != today { today = t; revision += 1 }
     }
 
@@ -647,7 +652,7 @@ final class AppModel {
         view = v
     }
     func toggleTasks() { slide { tasksShown.toggle() } }
-    func toggleSidebar() { slide { sidebarPeek = false; sidebarShown.toggle() } }
+    func toggleSidebar() { slide { sidebarPeek = false; sidebarShown.toggle(); if !sidebarShown { chatShown = false } } }
 
     /// The parts themselves are moved by the stage; this is for what changes inside them.
     func slide(_ change: () -> Void) { withAnimation(.smooth(duration: 0.28), change) }
@@ -701,7 +706,7 @@ final class AppModel {
         }
         switch event.keyCode {
         case 53: // Esc
-            if helpShown { helpShown = false } else if asking != nil { asking = nil } else if draft != nil || detail != nil { closePanel() } else if dayOpen { closeDay() } else if view == .month { show(.week) } else { return false }
+            if helpShown { helpShown = false } else if asking != nil { asking = nil } else if draft != nil || detail != nil { closePanel() } else if dayOpen { closeDay() } else if view == .month { show(.week) } else if chatShown { closeChat() } else { return false }
             return true
         case 123: if view == .week { grid?.select(selected - 1) } else { page(-1) }; return true
         case 124: if view == .week { grid?.select(selected + 1) } else { page(1) }; return true
@@ -719,11 +724,11 @@ final class AppModel {
             case "]": moveBack(1); return true
             case "w": backMonth = false; backOff = 0; return true
             case "m": backMonth = true; backOff = 0; return true
-            case "1", "2", "3", "t", "r", "?": break
+            case "1", "2", "3", "t", "r", "c", "?": break
             default: return false
             }
         }
-        if place == .ahead, !["1", "2", "3", "t", "r", "?"].contains(key) { return false }
+        if place == .ahead, !["1", "2", "3", "t", "r", "c", "?"].contains(key) { return false }
         switch key {
         case "1": openBack()
         case "2": place = .now
@@ -737,6 +742,7 @@ final class AppModel {
         case "w": show(.week)
         case "m": show(.month)
         case "s": toggleTasks()
+        case "c": openChat()
         case "r": refreshes += 1; reload()
         case "[": page(-1)
         case "]": page(1)

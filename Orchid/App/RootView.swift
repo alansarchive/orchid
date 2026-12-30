@@ -7,9 +7,9 @@ struct RootView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             WindowGlass().ignoresSafeArea()
-            Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, panel: model.panelShown, width: model.panelWidth, view: model.view, month: model.month, day: model.dayOpen)
-            if model.place == .back { PageRoom(sidebar: model.sidebarShown) { BackPage(model: model) }.transition(.opacity) }
-            if model.place == .ahead { PageRoom(sidebar: model.sidebarShown) { AheadPage(model: model) }.transition(.opacity) }
+            Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, chat: model.chatShown, panel: model.panelShown, width: model.panelWidth, view: model.view, month: model.month, day: model.dayOpen)
+            if model.place == .back { PageRoom(lead: model.lead) { BackPage(model: model) }.transition(.opacity) }
+            if model.place == .ahead { PageRoom(lead: model.lead) { AheadPage(model: model) }.transition(.opacity) }
             if !model.sidebarShown { SidebarEdge(model: model) }
             if model.ahead.looking != nil { LookAhead(model: model).transition(.opacity).zIndex(9) }
             if model.helpShown { HelpCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
@@ -45,18 +45,19 @@ struct RootView: View {
 /// Holds Back or Ahead beside the sidebar. The page is only moved during the slide, at its full width,
 /// and laid out again once: at the start when it gets wider, at the end when it gets narrower.
 struct PageRoom<Page: View>: View {
-    let sidebar: Bool
+    /// The room at its left.
+    let lead: CGFloat
     @ViewBuilder let page: Page
-    @State private var tight: Bool?
+    @State private var tight: CGFloat?
     var body: some View {
         page
-            .padding(EdgeInsets(top: Theme.gap, leading: Theme.gap, bottom: Theme.gap, trailing: Theme.gap + (tight ?? sidebar ? Theme.sidebar - Theme.gap : 0)))
+            .padding(EdgeInsets(top: Theme.gap, leading: Theme.gap, bottom: Theme.gap, trailing: tight ?? lead))
             .transaction(value: tight) { $0.animation = nil }
             .geometryGroup()
-            .offset(x: sidebar ? Theme.sidebar - Theme.gap : 0)
-            .task(id: sidebar) {
-                if sidebar { try? await Task.sleep(for: .milliseconds(300)); if Task.isCancelled { return } }
-                if tight != sidebar { tight = sidebar }
+            .offset(x: lead - Theme.gap)
+            .task(id: lead) {
+                if lead > (tight ?? lead) { try? await Task.sleep(for: .milliseconds(300)); if Task.isCancelled { return } }
+                if tight != lead { tight = lead }
             }
     }
 }
@@ -197,6 +198,7 @@ struct Sidebar: View {
             SideButton("clock.arrow.circlepath", "Back (1)", on: model.place == .back) { model.openBack() }
             SideButton("calendar", "Calendar (2)", on: model.place == .now) { if model.place == .now { model.goToday() } else { model.place = .now } }
             SideButton("binoculars", "Ahead (3)", on: model.place == .ahead) { model.openAhead() }
+            SideButton("sparkles", "Orion (C)", on: false) { if model.chatShown { model.closeChat() } else { model.openChat() } }
             Spacer()
             if model.updater.state == .ready, !model.updater.asking { SideButton("arrow.down.circle.fill", "Update Orchid") { model.updater.asking = true } }
             SideButton("arrow.clockwise", "Refresh (R)", turns: model.refreshes) { model.refreshes += 1; model.reload() }
@@ -287,7 +289,7 @@ struct HelpCard: View {
     let model: AppModel
     private let rows = [("Drag", "Make an event on empty time, move one, or pull its edge"), ("Click", "Open an event or task on the right"), ("Space", "Open or close the day under your mouse"),
                         ("Red line", "Click it, or press Space on it, for Present"), ("T  W  M", "Today, week, month"), ("[  ]", "Back and forward"), ("← →", "Move between days"),
-                        ("↑ ↓", "Scroll the hours"), ("S", "Tasks"), ("P", "Hide or show the plan on the selected day"), ("⌘S", "Sidebar"), ("⌘Z", "Undo a calendar change"), ("Delete", "Delete the open event"), ("Esc", "Close what's open")]
+                        ("↑ ↓", "Scroll the hours"), ("S", "Tasks"), ("C", "Chat with Orion"), ("P", "Hide or show the plan on the selected day"), ("⌘S", "Sidebar"), ("⌘Z", "Undo a calendar change"), ("Delete", "Delete the open event"), ("Esc", "Close what's open")]
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text("Keyboard and mouse").font(Theme.text(16, .semibold)).padding(.bottom, 3)
