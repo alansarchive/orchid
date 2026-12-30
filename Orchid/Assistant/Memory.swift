@@ -211,6 +211,10 @@ final class Memory {
     // MARK: Away from the main thread
 
     nonisolated private static var noteFolder: URL { folder.appendingPathComponent("notes", isDirectory: true) }
+    /// The Craft page with the rules, named in a file beside the notes, since it's nobody else's business.
+    nonisolated static var rulesPage: String? {
+        (try? String(contentsOf: folder.appendingPathComponent("craft-rules-page"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: /[0-9A-Fa-f-]{36}/).map { String($0.0) }
+    }
     nonisolated private static func read() -> [String: String] {
         let files = (try? FileManager.default.contentsOfDirectory(at: noteFolder, includingPropertiesForKeys: nil)) ?? []
         return Dictionary(files.filter { $0.pathExtension == "md" }.compactMap { f in (try? String(contentsOf: f, encoding: .utf8)).map { (f.deletingPathExtension().lastPathComponent, $0) } }, uniquingKeysWith: { a, _ in a })

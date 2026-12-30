@@ -1,7 +1,7 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-// Turns speech into words on this Mac. FluidAudio runs NVIDIA's Parakeet, the same model Seneca listens with, on the Neural Engine.
+// Turns speech into words on this Mac. FluidAudio runs NVIDIA's Parakeet on the Neural Engine.
 let package = Package(
     name: "Hearing",
     platforms: [.macOS(.v15)],

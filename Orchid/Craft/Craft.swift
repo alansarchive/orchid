@@ -80,10 +80,9 @@ final class Craft {
 
     // MARK: The rules Orion and the project's chat share
 
-    private static let rulesPage = "2af57c1e-a100-ae79-a42f-11706971b6e7"
     func rules() async throws -> [(id: String, text: String)] {
-        guard !GoogleAPI.isFake else { return [] }
-        let r = try await call("/blocks?maxDepth=1&id=" + Self.rulesPage)
+        guard !GoogleAPI.isFake, let page = Memory.rulesPage else { return [] }
+        let r = try await call("/blocks?maxDepth=1&id=" + page)
         return (r["content"] as? [[String: Any]] ?? []).compactMap { b in
             guard let id = b["id"] as? String, let t = b["markdown"] as? String else { return nil }
             return (id, t.replacingOccurrences(of: "^\\s*[-*+]\\s+", with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines))
@@ -91,10 +90,10 @@ final class Craft {
     }
     /// Takes a line off that page, puts one at its top, or both. Both come as they are in the notes, with a dash.
     func rule(remove old: String?, add new: String?) async throws {
-        guard !GoogleAPI.isFake else { return }
+        guard !GoogleAPI.isFake, let page = Memory.rulesPage else { return }
         let now = try await rules()
         if let new, !now.contains(where: { "- " + $0.text == new }) {
-            _ = try await call("/blocks", method: "POST", body: ["blocks": [["type": "text", "markdown": new]], "position": ["position": "start", "pageId": Self.rulesPage]])
+            _ = try await call("/blocks", method: "POST", body: ["blocks": [["type": "text", "markdown": new]], "position": ["position": "start", "pageId": page]])
         }
         if let old {
             let ids = now.filter { "- " + $0.text == old }.map(\.id)
