@@ -90,6 +90,12 @@ final class Bench: NSObject {
         }
         model.weekGrid?.didResize(); model.dayGrid?.didResize()
         model.resizePanel(width)
+        await measure("Back, Ahead and the calendar", 0.32) { i in if i % 3 == 0 { model.openBack() } else if i % 3 == 1 { model.openAhead() } else { model.place = .now } }
+        model.openBack()
+        try? await Task.sleep(for: .milliseconds(300))
+        await measure("sidebar in Back", 0.32) { _ in model.toggleSidebar() }
+        model.openAhead("all")
+        await measure("from area to area in Ahead", 0.32) { i in model.ahead.step(i < 3 ? 1 : -1, model) }
         fflush(stdout)
         exit(0)
     }

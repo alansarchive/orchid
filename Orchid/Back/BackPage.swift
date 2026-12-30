@@ -134,10 +134,10 @@ private struct DayTile: View {
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(Back.weekday.string(from: Day.date(day.day)))
-                    Text("\(Day.calendar.component(.day, from: Day.date(day.day)))").font(Theme.text(16, .semibold))
-                        .foregroundStyle(day.day == today ? Color.darkInk : .white).padding(.horizontal, day.day == today ? 6 : 0)
+                HStack(spacing: narrow ? 3 : 4) {
+                    Text(Back.weekday.string(from: Day.date(day.day))).lineLimit(1).fixedSize()
+                    Text("\(Day.calendar.component(.day, from: Day.date(day.day)))").font(Theme.text(narrow ? 14 : 16, .semibold)).fixedSize()
+                        .foregroundStyle(day.day == today ? Color.darkInk : .white).padding(.horizontal, day.day == today ? (narrow ? 3 : 6) : 0)
                         .background(day.day == today ? Color.pink : .clear, in: .rect(cornerRadius: 6))
                 }
                 .font(Theme.text(narrow ? 12 : 14))
@@ -227,7 +227,7 @@ private struct BackRow: View {
 
     @ViewBuilder private var mark: some View {
         switch row.kind {
-        case .done: Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Color.darkInk).frame(width: 14, height: 14).background(color, in: .circle)
+        case .done: Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Color.darkInk).frame(width: 14, height: 14).background(color, in: .circle).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
         case .open: Circle().strokeBorder(color, lineWidth: 1.5).frame(width: 14, height: 14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
         case .log: Circle().fill(color).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 2 }
         case .slipped: Circle().strokeBorder(color, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2])).frame(width: 14, height: 14).opacity(0.75).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }

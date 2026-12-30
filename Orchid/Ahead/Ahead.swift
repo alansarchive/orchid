@@ -131,11 +131,8 @@ final class Ahead {
 
     /// The area that has waited longest, then the one with the nearest date.
     func turn(_ m: AppModel) -> String? {
-        let list = all(m)
-        return list.min { a, b in
-            func rank(_ x: Area) -> (Int, Int) { (m.log.looks?[x.key]?.last ?? .min, next(x.key, m)?.day ?? .max) }
-            return rank(a) < rank(b)
-        }?.key
+        let ranks = all(m).map { (key: $0.key, last: m.log.looks?[$0.key]?.last ?? .min, next: next($0.key, m)?.day ?? .max) }
+        return ranks.min { ($0.last, $0.next) < ($1.last, $1.next) }?.key
     }
     func start(_ key: String) { question = 0; looking = key }
     func move(_ by: Int, _ m: AppModel) {
