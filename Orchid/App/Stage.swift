@@ -45,6 +45,7 @@ final class StageView: FlippedView {
         grip = PanelEdge(model: model)
         super.init(frame: .zero)
         wantsLayer = true
+        side.sizingOptions = []; panel.sizingOptions = []
         panelBox.wantsLayer = true
         panelBox.layer?.cornerCurve = .continuous
         panelBox.addSubview(panel)
@@ -292,6 +293,8 @@ final class Part: NSHostingView<AnyView> {
     convenience init<V: View>(_ v: V) {
         self.init(rootView: AnyView(v.orchidStyle().environment(\.colorScheme, .dark)))
         safeAreaRegions = []
+        // Its place is set by hand, so nothing needs its smallest and largest size.
+        sizingOptions = [.intrinsicContentSize]
     }
 }
 

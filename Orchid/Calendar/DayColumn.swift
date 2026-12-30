@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 
 /// One day. Every block is a layer of its own, so when the day gets wider or narrower all of them do, frame by frame,
 /// and nothing has to be painted for it. Only their words are painted, on another thread.
@@ -327,7 +328,7 @@ final class BlockCard: CALayer {
         }
     }
 
-    struct Words { let job: Job, image: CGImage?, size: CGSize, dashes: CGImage? }
+    struct Words { let job: Job, image: IOSurface?, size: CGSize, dashes: IOSurface? }
 
     /// Everything the words need, taken on the main thread and painted on another.
     struct Job: Equatable {
@@ -335,11 +336,11 @@ final class BlockCard: CALayer {
 
         func paint() -> Words {
             let b = block, color = NSColor(hex: b.color)
-            var ink = Theme.darkInk, inset: CGFloat = big ? 10 : 6, alpha: CGFloat = 1, edge: CGImage?
+            var ink = Theme.darkInk, inset: CGFloat = big ? 10 : 6, alpha: CGFloat = 1, edge: IOSurface?
             switch b.kind {
             case .routine:
                 ink = NSColor(hex: "#d7e6f3")
-                edge = Painting.image(size, scale) { s in
+                edge = Painting.surface(size, scale) { s in
                     let p = NSBezierPath(roundedRect: NSRect(origin: .zero, size: s).insetBy(dx: 0.5, dy: 0.5), xRadius: 5.5, yRadius: 5.5)
                     p.setLineDash([3, 3], count: 2, phase: 0)
                     color.withAlphaComponent(0.85).setStroke(); p.stroke()
@@ -364,7 +365,7 @@ final class BlockCard: CALayer {
             let h = min(most, ceil(need)), timed = hasTime && pad + h + line <= size.height
             let tall = short ? size.height : min(size.height, max(pad + h + (timed ? line : 0) + 2, b.task == nil ? 0 : big ? 28 : 20))
             let whole = CGSize(width: size.width, height: ceil(tall))
-            let image = Painting.image(whole, scale) { _ in
+            let image = Painting.surface(whole, scale) { _ in
                 if let t = b.task { tick(done: t.isDone, ink: ink) }
                 if short {
                     title.draw(with: NSRect(x: inset, y: (size.height - line) / 2, width: room, height: line), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: text)
