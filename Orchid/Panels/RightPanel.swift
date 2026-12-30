@@ -5,16 +5,21 @@ import AppKit
 /// It stays built while it's away, so opening it has nothing to wait for.
 struct RightPanel: View {
     @Bindable var model: AppModel
+    /// Details were opened with the tasks put away, so the tasks don't show while the details leave.
+    @State private var alone = false
 
     var body: some View {
-        let editing = model.draft != nil || model.detail != nil
+        // Sliding the panel away changes nothing in it: fading every row each time costs frames when there are many.
+        let editing = model.draft != nil || model.detail != nil, hidden = editing || (alone && !model.tasksShown)
         ZStack {
-            TaskPanel(model: model).opacity(model.tasksShown && !editing ? 1 : 0).allowsHitTesting(!editing).accessibilityHidden(editing || !model.tasksShown)
+            TaskPanel(model: model).opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).accessibilityHidden(hidden)
             if editing {
                 DetailPanel(model: model).id(model.detail?.id ?? Block.draftID).transition(.offset(x: 24).combined(with: .opacity))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: editing) { if editing { alone = !model.tasksShown } }
+        .onChange(of: model.tasksShown) { if model.tasksShown { alone = false } }
     }
 }
 

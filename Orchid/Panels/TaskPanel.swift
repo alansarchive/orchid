@@ -16,16 +16,13 @@ struct TaskPanel: View {
     private func passes(_ t: OrchidTask) -> Bool {
         switch model.filter { case .all: return true; case .today: return isToday(t); case .past: return late(t); case .untimed: return t.minutes == 0 }
     }
-    private func count(_ f: TaskFilter) -> Int {
-        switch f { case .all: return open.count; case .today: return open.filter(isToday).count; case .past: return open.filter(late).count; case .untimed: return open.filter { $0.minutes == 0 }.count }
-    }
 
     var body: some View {
-        let open = open, done = model.filter == .all || model.filter == .today ? model.data.tasks.filter { t in t.doneAt.map { Day.split($0).day == today } ?? false } : []
+        let open = open, dated = open.filter(isToday), byArea = Dictionary(grouping: open.filter(passes), by: \.area)
+        let counts: [TaskFilter: Int] = [.all: open.count, .today: dated.count, .past: open.filter(late).count, .untimed: open.filter { $0.minutes == 0 }.count]
+        let done = model.filter == .all || model.filter == .today ? model.data.tasks.filter { t in t.doneAt.map { Day.split($0).day == today } ?? false } : []
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(TaskFilter.allCases, id: \.self) { f in FilterButton(name: f.rawValue, count: count(f), on: model.filter == f, tight: model.panelWidth < 330) { model.filter = f; tucked = [] } }
-            }
+            FilterBar(model: model, counts: counts) { model.filter = $0; tucked = [] }
             .padding(4).blueGlass(.capsule).padding(.horizontal, 10).padding(.top, 8)
             if focusDay >= today { FreeLine(model: model, day: focusDay).padding(.top, 9) }
 
@@ -34,8 +31,8 @@ struct TaskPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if model.filter == .today {
                         // One list, in the order of the day.
-                        rows("today", open.filter(isToday).sorted { ($0.start ?? .max, $0.title) < ($1.start ?? .max, $1.title) })
-                        if count(.today) == 0 { note("Nothing planned for today yet. Set a task\u{2019}s day to today and it shows here.") }
+                        rows("today", dated.sorted { ($0.start ?? .max, $0.title) < ($1.start ?? .max, $1.title) })
+                        if dated.isEmpty { note("Nothing planned for today yet. Set a task\u{2019}s day to today and it shows here.") }
                     } else {
                         let waiting = model.filter == .all && focusDay >= today ? open.filter { $0.day == focusDay && ($0.start == nil || $0.minutes == 0) } : []
                         if !waiting.isEmpty {
@@ -43,10 +40,10 @@ struct TaskPanel: View {
                             rows("waiting", waiting)
                         }
                         ForEach(model.data.areas.filter(\.task)) { area in
-                            let list = open.filter { $0.area == area.key && passes($0) }.sorted { ($0.day ?? $0.due ?? .max) < ($1.day ?? $1.due ?? .max) }
+                            let list = (byArea[area.key] ?? []).sorted { ($0.day ?? $0.due ?? .max) < ($1.day ?? $1.due ?? .max) }
                             if model.filter == .all || !list.isEmpty { AreaSection(model: model, area: area, tasks: list, folded: fold(area.key)) }
                         }
-                        if model.filter != .all, open.filter(passes).isEmpty { note(model.filter == .past ? "Nothing is behind." : "Every task has a time.") }
+                        if model.filter != .all, byArea.isEmpty { note(model.filter == .past ? "Nothing is behind." : "Every task has a time.") }
                     }
                     if !done.isEmpty {
                         ListHead(name: "Done today", count: done.count, color: Color.sky, ink: Color.mute)
@@ -78,6 +75,15 @@ struct TaskPanel: View {
     }
 }
 
+/// On its own, so that the lists aren't gone through again at every step while the panel is resized.
+private struct FilterBar: View {
+    let model: AppModel, counts: [TaskFilter: Int], pick: (TaskFilter) -> Void
+    var body: some View {
+        let tight = model.panelWidth < 330
+        HStack(spacing: 0) { ForEach(TaskFilter.allCases, id: \.self) { f in FilterButton(name: f.rawValue, count: counts[f] ?? 0, on: model.filter == f, tight: tight) { pick(f) } } }
+    }
+}
+
 private struct FilterButton: View {
     let name: String, count: Int, on: Bool, tight: Bool
     let action: () -> Void
@@ -100,13 +106,25 @@ private struct FreeLine: View {
     let model: AppModel, day: Int
     var body: some View {
         let r = model.room(day)
-        HStack(spacing: 8) {
-            Text(r.free > 0 ? Clock.length(r.free) + " free" : r.planned > 0 && r.over == 0 ? "Fully planned" : "No free time").fontWeight(.semibold).foregroundStyle(.white)
-            if r.planned > 0 { Text(Clock.length(r.planned) + " planned").foregroundStyle(Color.mute) }
-            if r.over > 0 { Text(Clock.length(r.over) + " won\u{2019}t fit").foregroundStyle(Color(hex: "#ff9db8")) }
-            Spacer(minLength: 0)
+        let free = r.free > 0 ? Clock.length(r.free) + " free" : r.planned > 0 && r.over == 0 ? "Fully planned" : "No free time"
+        let planned = r.planned > 0 ? Clock.length(r.planned) + " planned" : nil, over = r.over > 0 ? Clock.length(r.over) + " won\u{2019}t fit" : nil
+        // In a small panel the least urgent part goes, never half a word.
+        ViewThatFits(in: .horizontal) {
+            line(free, planned, over)
+            line(free, over == nil ? planned : nil, over)
+            line(free, nil, nil)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .font(Theme.text(13.5)).monospacedDigit().lineLimit(1).padding(.horizontal, 18)
+        .help([free, planned, over].compactMap { $0 }.joined(separator: ", "))
+    }
+    private func line(_ free: String, _ planned: String?, _ over: String?) -> some View {
+        HStack(spacing: 8) {
+            Text(free).fontWeight(.semibold).foregroundStyle(.white)
+            if let planned { Text(planned).foregroundStyle(Color.mute) }
+            if let over { Text(over).foregroundStyle(Color(hex: "#ff9db8")) }
+        }
+        .fixedSize()
     }
 }
 

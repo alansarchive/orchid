@@ -140,6 +140,13 @@ final class OrchidUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(dot.exists)
         if dot.exists { XCTAssertEqual(dot.frame.minX, home, accuracy: 1, "back where they were") }
+        // With the pointer waiting at the left edge the sidebar floats out, and the dots with it.
+        at(0.004, 0.5).hover()
+        for _ in 0..<5 { app.typeKey("s", modifierFlags: .command) }
+        sleep(1); shot("31-dots-floating")
+        XCTAssertTrue(dot.exists && dot.isHittable)
+        at(0.45, 0.5).hover(); sleep(1); shot("31-floated-away")
+        app.typeKey("s", modifierFlags: .command); sleep(1)
         at(0.45, 0.50).scroll(byDeltaX: 0, deltaY: 200); sleep(1); shot("32-titles")
         // Narrow, with a new event's details open.
         let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))

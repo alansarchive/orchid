@@ -344,11 +344,10 @@ struct WindowSetup: NSViewRepresentable {
         static let all = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
         private weak var window: NSWindow?
         static let shared = Lights()
-        private var out: CGFloat = 1, peek = false, away = false
+        private var out: CGFloat = 1, peek = false, away = false, floated = false
         /// How much of the sidebar shows, from 0 to 1.
         func follow(_ part: CGFloat) { if part != out { out = part; place() } }
         func keep(_ w: NSWindow, peek: Bool, away: Bool) {
-            let comes = peek && !self.peek && out == 0
             self.peek = peek; self.away = away
             if window == nil {
                 window = w
@@ -359,12 +358,6 @@ struct WindowSetup: NSViewRepresentable {
                 for n in [NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification, NSWindow.didBecomeKeyNotification] { NotificationCenter.default.addObserver(self, selector: #selector(place), name: n, object: w) }
             }
             place(); moved()
-            guard comes, !away else { return }
-            // They come out with the floating sidebar.
-            for b in Self.all.compactMap({ w.standardWindowButton($0) }) {
-                b.alphaValue = 0
-                NSAnimationContext.runAnimationGroup { $0.duration = 0.15; b.animator().alphaValue = 1 }
-            }
         }
         /// The window puts its dots back whenever it lays itself out, one by one, and again once they come out of hiding.
         @objc private func moved() {
@@ -383,8 +376,18 @@ struct WindowSetup: NSViewRepresentable {
             for b in Self.all.compactMap({ w.standardWindowButton($0) }) {
                 let hide = !full && (away || seen == 0)
                 if b.isHidden != hide { b.isHidden = hide }
-                if !floats, b.alphaValue != seen { b.alphaValue = seen }
+                if floats, !full {
+                    // They come out with the floating sidebar, also when it was still sliding away as the pointer got there.
+                    guard !floated else { continue }
+                    b.alphaValue = 0
+                    NSAnimationContext.runAnimationGroup { $0.duration = 0.15; b.animator().alphaValue = 1 }
+                } else if floated || b.alphaValue != seen {
+                    // Through the animator, so that a fade that's still going stops.
+                    NSAnimationContext.runAnimationGroup { $0.duration = 0; b.animator().alphaValue = seen }
+                    b.alphaValue = seen
+                }
             }
+            floated = floats && !full
             guard !full else { return }
             let inset = floats ? Theme.gap : 0, shift = floats ? 0 : -(Theme.sidebar * (1 - out)).rounded()
             for (i, b) in Self.all.enumerated() {
