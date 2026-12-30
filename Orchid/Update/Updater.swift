@@ -6,7 +6,7 @@ import Observation
 @MainActor @Observable
 final class Updater {
     struct Version: Codable, Equatable { var build: Int, notes: [String] }
-    enum State: Equatable { case idle, checking, ready, installing }
+    enum State: Equatable { case idle, checking, ready, installing, placed }
 
     private(set) var state = State.idle
     private(set) var found: Version?
@@ -31,7 +31,7 @@ final class Updater {
     var isOn: Bool { !DemoCalendarSource.isOn && !GoogleAPI.isFake && !Bench.isOn && FileManager.default.fileExists(atPath: Self.key.path) }
 
     func check(asked: Bool = false) {
-        if asked, found != nil, state == .ready { asking = true; return }
+        if asked, found != nil, state == .ready || state == .placed { asking = true; return }
         guard isOn else { if asked { word = "This Mac isn't set up to get updates." }; return }
         guard state == .idle || state == .ready, asked || Date().timeIntervalSince(lastCheck) > 1800 else { return }
         lastCheck = Date()
@@ -52,13 +52,19 @@ final class Updater {
     }
 
     /// Everything is fetched and checked before the version you're using is touched, and that one is kept.
-    func install(_ flush: @escaping () -> Void) {
-        guard state == .ready, let found else { return }
+    /// `safe` says why Orchid can't quit yet, if it can't. Then the new version waits, in place, for another click.
+    func install(safe: @escaping @MainActor () async -> String?) {
+        guard state == .ready || state == .placed, let found else { return }
+        let before = state
         state = .installing
         Task {
             do {
-                try await Task.detached { try Self.place(found) }.value
-                flush()
+                if let why = await safe() { state = before; if !why.isEmpty { word = why }; return }
+                if before == .ready {
+                    try await Task.detached { try Self.place(found) }.value
+                    // You may have changed something in the meantime.
+                    if let why = await safe() { state = .placed; if !why.isEmpty { word = why }; return }
+                }
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/bin/sh")
                 p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; /usr/bin/open \"$2\"", "sh", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]

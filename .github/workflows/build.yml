@@ -31,6 +31,7 @@ jobs:
           if [ $R = 0 ] && [ ${{ matrix.part }} = events ]; then
             sent() { grep -q "$1" /tmp/google.txt || { echo "error: Google or Craft wasn't sent the right thing: $1"; R=1; }; }
             sent 'CHANGE POST .*sendUpdates=all.*"email": "jordan@example.com".*"location": "Blue Door Books, 12 Main St"'
+            sent 'CHANGE POST .*"email": "sam@example.com"'
             sent 'CHANGE PATCH .*events/sync .*UNTIL='
             sent 'CRAFT .*"markdown": "Read \[chapter 4\](https://example.com) - 30 min"'
             sent 'CRAFT .*"state": "done"'

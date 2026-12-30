@@ -33,7 +33,7 @@ final class DayColumn: FlippedView {
         layer?.addSublayer(edge); edge.zPosition = -2
         for s in sides { s.backgroundColor = Theme.sky.withAlphaComponent(0.45).cgColor; s.isHidden = true; layer?.addSublayer(s) }
         ring.borderColor = .white; ring.borderWidth = 2; ring.cornerRadius = 7; ring.isHidden = true
-        layer?.addSublayer(ring)
+        board.addSublayer(ring)
         CATransaction.commit()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -111,7 +111,8 @@ final class DayColumn: FlippedView {
         for c in cards {
             let r = rect(c.block)
             c.place(r, under: ceiling)
-            if c.block.id == hover { ring.frame = r.insetBy(dx: -1, dy: -1); ringed = true }
+            // Just over its own block, and under one that lies on top of it.
+            if c.block.id == hover { ring.frame = r.insetBy(dx: -1, dy: -1); ring.zPosition = c.zPosition + 0.5; ringed = true }
         }
         ring.isHidden = !ringed
         CATransaction.commit()

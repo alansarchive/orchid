@@ -400,10 +400,13 @@ final class AppModel {
         slide { detail = block; draft = block?.event?.details }
     }
 
+    /// Counts the events you started, so each one gets fresh fields.
+    private(set) var making = 0
     func startEvent(day: Int, from: Int, to: Int) {
         finishEditing()
         guard question == nil else { return }
         guard access == .allowed, let calendar = defaultCalendar else { problem = "Orchid needs a calendar it can add to. Check Settings, then Calendars."; return }
+        making += 1
         slide {
             detail = nil
             draft = EventDraft(calendarID: calendar, start: Day.moment(day, from), end: Day.moment(day, to))
@@ -420,6 +423,7 @@ final class AppModel {
     }
 
     func closePanel() {
+        Typing.finish(false)
         let wasNew = draft?.isNew == true
         slide { detail = nil; draft = nil }
         if wasNew { revision += 1 }
@@ -427,11 +431,13 @@ final class AppModel {
 
     /// Clicking away keeps what was typed; an untouched new event just goes.
     func finishEditing() {
+        Typing.finish(true)
         guard let d = draft else { detail = nil; return }
         if d.isNew ? !d.title.trimmingCharacters(in: .whitespaces).isEmpty : d != detail?.event?.details { saveDraft() } else { closePanel() }
     }
 
     func saveDraft() {
+        Typing.finish(true)
         guard let d = draft else { return }
         if d.isNew { commit(d, was: nil, scope: .this); closePanel(); return }
         guard let old = detail?.event else { closePanel(); return }
@@ -476,7 +482,8 @@ final class AppModel {
 
     private func ask(_ q: MailQuestion) {
         // A question about repeats may still be closing.
-        Task { try? await Task.sleep(for: .milliseconds(250)); mail = q }
+        askSoon = true
+        Task { try? await Task.sleep(for: .milliseconds(250)); mail = q; askSoon = false }
     }
     func answerMail(_ send: Bool?) {
         guard let q = mail else { return }
@@ -494,7 +501,9 @@ final class AppModel {
 
     private func write(_ new: EventDraft, was old: EventDraft?, scope: RepeatScope) {
         if scope == .this { place(new, was: old) }
+        saving += 1
         Task {
+            defer { saving -= 1 }
             do {
                 let id = try await source.save(new, scope: scope)
                 if let old {
@@ -519,7 +528,9 @@ final class AppModel {
 
     private func erase(_ old: EventDraft, scope: RepeatScope) {
         if scope == .this { for day in events.keys { events[day]?.removeAll { $0.details.eventID == old.eventID && $0.details.originalStart == old.originalStart } }; revision += 1 }
+        saving += 1
         Task {
+            defer { saving -= 1 }
             do {
                 try await source.delete(old, scope: scope)
                 if old.repeats == .never, old.guests.isEmpty { remember("Undo delete") { var back = old; back.eventID = nil; back.originalStart = nil; back.cameFrom = nil; return .save(back) } }
@@ -527,6 +538,28 @@ final class AppModel {
             reload()
         }
     }
+
+    // MARK: Before quitting
+
+    @ObservationIgnored private var saving = 0
+    @ObservationIgnored private var askSoon = false
+    private var asksYou: Bool { askSoon || question != nil || mail != nil }
+    var isSaving: Bool { saving > 0 || !sending.isEmpty }
+
+    /// Finishes what you're typing, then waits for every change to reach Google or Craft.
+    /// Nil when it's safe to quit. Otherwise why not, and nothing at all when a question on screen already says it.
+    func settle(for seconds: Double) async -> String? {
+        finishEditing()
+        if asksYou { return "" }
+        let until = Date().addingTimeInterval(seconds)
+        while isSaving {
+            if Date() > until { return "A change is still being saved. Try again in a moment." }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return asksYou || problem != nil ? "" : nil
+    }
+    /// False when there's nothing to wait for or to ask.
+    var hasUnfinished: Bool { finishEditing(); return asksYou || isSaving }
 
     enum Reverse { case save(EventDraft), delete(EventDraft), keep(OrchidTask) }
     @ObservationIgnored private var undos: [Reverse] = []
@@ -540,7 +573,9 @@ final class AppModel {
             if let id = t.craft { send(id, [.state(t.isDone ? "done" : "todo")]) }
             return
         }
+        saving += 1
         Task {
+            defer { saving -= 1 }
             do {
                 switch last {
                 case .save(let d): _ = try await source.save(d, scope: .this)

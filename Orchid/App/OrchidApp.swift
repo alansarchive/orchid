@@ -22,6 +22,13 @@ struct OrchidApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    /// A change on its way is waited for, and a question gets its answer first.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model, model.hasUnfinished else { return .terminateNow }
+        guard model.isSaving else { return .terminateCancel }
+        Task { let why = await model.settle(for: 15); sender.reply(toApplicationShouldTerminate: why != "") }
+        return .terminateLater
+    }
     func applicationWillTerminate(_ notification: Notification) { model?.store.flush() }
 }
 

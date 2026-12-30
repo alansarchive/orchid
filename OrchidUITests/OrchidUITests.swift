@@ -74,7 +74,24 @@ final class OrchidUITests: XCTestCase {
         XCTAssertEqual(block("Made by dragging").label, before, "Command Z puts it back")
 
         block("Made by dragging").click(); sleep(1); shot("8-details")
-        app.typeKey(.escape, modifierFlags: []); sleep(1)
+        // Times that are typed and then left with Tab, Save or Command Return, never with Return.
+        let ends = app.textFields["Ends at"]
+        func minutes(_ e: XCUIElement) -> Int { let p = (e.value as? String ?? "").split(separator: ":").compactMap { Int($0) }; return p.count == 2 ? p[0] * 60 + p[1] : -1 }
+        func fill(_ e: XCUIElement, _ t: String) { e.click(); app.typeKey("a", modifierFlags: .command); app.typeText(t) }
+        let long = (minutes(ends) - minutes(starts) + 1440) % 1440
+        fill(starts, "2100"); app.typeKey(.tab, modifierFlags: []); sleep(1); shot("8-tab")
+        XCTAssertEqual(minutes(starts), 1260); XCTAssertEqual(minutes(ends), 1260 + long, "the end follows the start")
+        app.typeKey(.tab, modifierFlags: []); sleep(1)
+        XCTAssertEqual(minutes(ends), 1260 + long, "leaving the end alone doesn't change it")
+        fill(ends, "2310"); app.buttons["Save"].click(); sleep(1); shot("8-saved")
+        XCTAssertFalse(starts.exists)
+        XCTAssertTrue(block("Made by dragging").label.contains("21:00") && block("Made by dragging").label.contains("23:10"), "Save takes a typed time: " + block("Made by dragging").label)
+        block("Made by dragging").click(); sleep(1)
+        fill(starts, "2130"); app.typeKey(.return, modifierFlags: .command); sleep(1)
+        XCTAssertTrue(block("Made by dragging").label.contains("21:30") && block("Made by dragging").label.contains("23:40"), "so does Command Return: " + block("Made by dragging").label)
+        block("Made by dragging").click(); sleep(1)
+        fill(starts, "2000"); app.typeKey(.escape, modifierFlags: []); sleep(1); app.typeKey(.escape, modifierFlags: []); sleep(1)
+        XCTAssertTrue(block("Made by dragging").label.contains("21:30"), "Esc drops what was typed")
     }
 
     func test3Present() {
@@ -189,6 +206,8 @@ final class OrchidUITests: XCTestCase {
         let place = app.buttons["Blue Door Books, 12 Main St"]
         XCTAssertTrue(place.waitForExistence(timeout: 5)); shot("12-place")
         place.click(); sleep(1)
+        // A second guest's address, left without Return.
+        app.textFields["Add guests"].click(); app.typeText("sam@example.com")
         app.buttons["Add event"].click()
         let send = app.windows.buttons["Send email"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5)); shot("13-ask")
