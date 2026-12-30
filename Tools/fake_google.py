@@ -66,6 +66,9 @@ class H(BaseHTTPRequestHandler):
         if m == "DELETE": events.pop(id, None); return self.send({})
         e = series if id == "sync" else events[id]
         for k, v in body.items(): e[k] = {a: b for a, b in v.items() if b is not None} if isinstance(v, dict) else v
+        c = body.get("conferenceData", 0)
+        if c is None: e.pop("hangoutLink", None)
+        elif c: e["hangoutLink"] = "https://meet.google.com/abc-defg-hij"
         self.send(e)
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = go
 

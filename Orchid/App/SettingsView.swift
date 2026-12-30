@@ -3,6 +3,8 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var model: AppModel
     @AppStorage("uses24") private var uses24 = true
+    @AppStorage("nudgeCalls") private var nudgeCalls = true
+    @AppStorage("nudgeReminders") private var nudgeReminders = true
 
     var body: some View {
         TabView {
@@ -28,7 +30,18 @@ struct SettingsView: View {
                 }.formStyle(.grouped)
             }
             Tab("General", systemImage: "gearshape") {
-                Form { Toggle("24-hour time", isOn: $uses24) }.formStyle(.grouped)
+                Form {
+                    Toggle("24-hour time", isOn: $uses24)
+                    Section {
+                        Toggle("A minute before a video call, with Join", isOn: $nudgeCalls)
+                        Toggle("Reminders set on Google events", isOn: $nudgeReminders)
+                    } header: { Text("Notifications") } footer: {
+                        Text("Reminders on this Mac's own calendars come from the Calendar app.")
+                    }
+                }
+                .formStyle(.grouped)
+                .onChange(of: nudgeCalls) { model.planNudges() }
+                .onChange(of: nudgeReminders) { model.planNudges() }
             }
         }
         .frame(width: 480, height: 560)

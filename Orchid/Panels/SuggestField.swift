@@ -19,13 +19,13 @@ struct SuggestField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: symbol).foregroundStyle(Color.mute).frame(width: 16)
-                TextField(name, text: $text).textFieldStyle(.plain).focused($focused)
+                Image(systemName: symbol).foregroundStyle(Color.mute).frame(width: 18)
+                TextField(name, text: $text).textFieldStyle(.plain).padding(.leading, 6).focused($focused)
                     .onSubmit { if open { pick(matches[min(at, matches.count - 1)]) } else { enter() } }
                     .onKeyPress(.downArrow) { guard open else { return .ignored }; at = min(at + 1, matches.count - 1); return .handled }
                     .onKeyPress(.upArrow) { guard open else { return .ignored }; at = max(at - 1, 0); return .handled }
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            .padding(.vertical, 6).padding(.trailing, 8)
             if open {
                 Divider().overlay(Color.line)
                 ForEach(Array(matches.enumerated()), id: \.element.id) { i, m in
@@ -45,8 +45,8 @@ struct SuggestField: View {
                 if let credit { Text(credit).font(.system(size: 12, weight: .regular)).foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 10).padding(.top, 1).padding(.bottom, 4) }
             }
         }
-        .background(Color.sky.opacity(0.07), in: .rect(cornerRadius: 10))
-        .clipShape(.rect(cornerRadius: 10))
+        .lightsUp(focused)
+        .clipShape(.rect(cornerRadius: 8))
         .onChange(of: matches) { at = 0 }
     }
 }
@@ -64,9 +64,10 @@ struct GuestField: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
             ForEach(draft.guests) { g in
                 HStack(spacing: 8) {
+                    Image(systemName: "person").foregroundStyle(Color.mute).frame(width: 18).opacity(g.id == draft.guests.first?.id ? 1 : 0).padding(.trailing, 8)
                     Text(g.name).lineLimit(1).help(g.email)
                     Spacer()
                     if !draft.isNew { Text(g.status).foregroundStyle(Color.mute).font(Theme.text(12.5)) }
@@ -75,13 +76,14 @@ struct GuestField: View {
                             .buttonStyle(.plain).foregroundStyle(Color.mute).focusable(false).accessibilityLabel("Remove \(g.name)")
                     }
                 }
+                .frame(minHeight: 28)
             }
             if editable, draft.inGoogle {
-                SuggestField(symbol: "person.badge.plus", name: "Add guests", text: $text, matches: matches, focused: $focused, pick: { add($0.id, $0.title) }) {
+                SuggestField(symbol: draft.guests.isEmpty ? "person" : "plus", name: "Add guests", text: $text, matches: matches, focused: $focused, pick: { add($0.id, $0.title) }) {
                     if let (name, mail) = People.address(text) { add(mail, name ?? mail) }
                 }
             } else if editable, !draft.guests.isEmpty {
-                Text("Guests can only be invited from a Google calendar.").font(Theme.text(12.5)).foregroundStyle(Color.mute)
+                Text("Guests can only be invited from a Google calendar.").font(Theme.text(12.5)).foregroundStyle(Color.mute).padding(.leading, 34)
             }
         }
         // An address you typed counts when you save, also without Return.
@@ -93,7 +95,9 @@ struct GuestField: View {
     }
 
     private func add(_ mail: String, _ name: String, stay: Bool = true) {
-        model.editDraft { d in if !d.guests.contains(where: { $0.email == mail }) { d.guests.append(Guest(name: name, email: mail)) } }
+        model.editDraft { d in if !d.guests.contains(where: { $0.email == mail }) { d.guests.append(Guest(name: name, email: mail)) }
+            if model.meetFor.contains(d.calendarID), d.call == nil, d.location.isEmpty { d.addMeet = true }
+        }
         text = ""
         if stay { focused = true }
     }
@@ -109,7 +113,7 @@ struct PlaceField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-        SuggestField(symbol: "mappin.and.ellipse", name: "Location", text: $text,
+        SuggestField(symbol: "mappin", name: "Location", text: $text,
                      matches: found.map { Suggestion(id: $0.id, title: $0.name, detail: $0.detail) }, credit: "Google Maps", focused: $focused, pick: { m in
             guard let p = found.first(where: { $0.id == m.id }) else { return }
             taken = p.full; text = p.full; found = []; session = UUID().uuidString

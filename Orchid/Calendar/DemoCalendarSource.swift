@@ -23,6 +23,11 @@ final class DemoCalendarSource: CalendarSource {
         add("a", 2, 1140, 1260, "Dinner with a friend"); add("b", 3, 600, 840, "Team working session"); add("a", 4, 900, 960, "Haircut")
         add("a", 5, 1320, 1530, "Concert"); add("a", 6, 660, 675, "Quick call")
         if ProcessInfo.processInfo.arguments.contains("-busy") { for d in 0..<7 { add("a", d, 280, 340, "Early flight") } }
+        // A call that's about to start, and one with its link in the notes.
+        let soon = Day.nowMinute + 4
+        if ProcessInfo.processInfo.arguments.contains("-soon") {
+            drafts.append(EventDraft(eventID: "soon", title: "Weekly check-in", calendarID: "b", start: Day.moment(Day.today, soon), end: Day.moment(Day.today, soon + 45), notes: "Join here: https://us02web.zoom.us/j/1234567890?pwd=abc."))
+        }
         // Full days, for measuring.
         if ProcessInfo.processInfo.arguments.contains("-busy") {
             for d in -70..<120 { for i in 0..<10 { let a = 510 + i * 75; add(i % 2 == 0 ? "a" : "b", d, a, a + (i % 3 == 0 ? 110 : 60), "Meeting \(i + 1) about a longer subject") } }
@@ -49,7 +54,7 @@ final class DemoCalendarSource: CalendarSource {
             let at = Day.split(d.start), day = d.allDay ? Day.index(calendarDay: d.start) : at.day
             guard days.contains(day) else { return nil }
             return CalendarEvent(id: id, title: d.title, calendarID: c.id, calendarName: c.title, color: c.color, day: day, start: at.minute,
-                                 end: at.minute + Int(d.end.timeIntervalSince(d.start) / 60), allDay: d.allDay, repeats: d.repeats != .never, cancelled: false, editable: c.editable, details: d)
+                                 end: at.minute + Int(d.end.timeIntervalSince(d.start) / 60), allDay: d.allDay, repeats: d.repeats != .never, cancelled: false, editable: c.editable, details: d, call: d.call)
         }
     }
     func save(_ draft: EventDraft, scope: RepeatScope) async throws -> String {
@@ -73,6 +78,11 @@ extension OrchidData {
         d.tasks = [OrchidTask(title: "Write the project outline", area: "work", minutes: 60, day: t, start: 960), OrchidTask(title: "Email the registrar", area: "school", minutes: 15, day: t),
                    OrchidTask(title: "Read chapter 4 and take notes for the seminar", area: "school", minutes: 90, day: t + 1, due: t + 2), OrchidTask(title: "Book flights", area: "personal", due: t - 1),
                    OrchidTask(title: "Send the budget to the team", area: "work", minutes: 30, day: t - 1, doneAt: Day.moment(t - 1, 900))]
+        // A long list, with every kind of button and name.
+        if ProcessInfo.processInfo.arguments.contains("-full") {
+            let names = ["Ask the financial aid office about the tuition refund", "Extra information for the application (1500 characters)", "Results", "https://example.com/a/very/long/link/without/any/spaces/in/it"]
+            for i in 0..<60 { d.tasks.append(OrchidTask(title: names[i % 4], area: ["work", "school", "personal"][i % 3], minutes: [90, 0, 105][i % 3], day: i % 4 == 2 ? nil : t - 1 + i % 3, due: i % 2 == 0 ? t - 1 : nil, start: i % 4 == 0 ? 1290 : nil)) }
+        }
         return d
     }
 }

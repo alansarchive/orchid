@@ -7,6 +7,7 @@ struct AheadPage: View {
 
     var body: some View {
         GeometryReader { geo in
+            Group { if ahead.months, ahead.area == nil { MonthsAhead(model: model) } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if let p = ahead.problem { Text(p).font(Theme.text(14)).foregroundStyle(Color(hex: "#ffd166")).padding(.bottom, 12) }
@@ -18,6 +19,7 @@ struct AheadPage: View {
             .scrollIndicators(.never)
             // A new page starts at its top.
             .id(ahead.area)
+            } }
             .overlay(alignment: .top) { top(geo.size.width) }
         }
         .background(Color(nsColor: Theme.window))
@@ -47,9 +49,20 @@ struct AheadPage: View {
             } else {
                 Text("Ahead").font(Theme.text(21, .semibold)).accessibilityIdentifier("ahead-title")
                 Spacer(minLength: 0)
-                if let key = ahead.turn(model) {
-                    PillButton("Look ahead: " + ahead.find(key, model).name, on: true) { ahead.start(key) }.padding(4).blueGlass(.capsule)
+                HStack(spacing: 2) {
+                    PillButton("Big picture", on: !ahead.months) { ahead.months = false }
+                    PillButton("Months", on: ahead.months) { ahead.months = true }
+                    if ahead.months {
+                        Bar()
+                        PillButton(symbol: "minus", help: "Zoom out") { ahead.zoom(1 / 1.5) }.disabled(ahead.zoom <= 2.5).opacity(ahead.zoom <= 2.5 ? 0.35 : 1)
+                        PillButton(symbol: "plus", help: "Zoom in") { ahead.zoom(1.5) }.disabled(ahead.zoom >= 24).opacity(ahead.zoom >= 24 ? 0.35 : 1)
+                        PillButton("Today") { ahead.back += 1 }
+                    } else if let key = ahead.turn(model) {
+                        Bar()
+                        PillButton(width > 620 ? "Look ahead: " + ahead.find(key, model).name : "Look ahead", on: true) { ahead.start(key) }
+                    }
                 }
+                .padding(4).blueGlass(.capsule).fixedSize()
             }
         }
         .padding(EdgeInsets(top: 10, leading: 20, bottom: 14, trailing: 10))

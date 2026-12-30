@@ -1,7 +1,6 @@
-Fixes the freeze when a lot of tasks come in from Craft
-The window's three dots move with the left sidebar, and go when it does
-Back shows what got done, area by area, and how long it took (1)
-Ahead shows where each area is going, from your Craft pages (3)
-Orchid asks how long a task took when you tick it: 45, 1h 30 or 1:30
-The tasks panel opens the areas with something today, counts each filter, and shows what's done
-Not here yet from the planner: Months in Ahead, and task trails
+Video calls: add a Google Meet from the event, with its link ready to copy
+Join from the event, the red line, Present, or with Command J. Zoom, Meet, Teams and Webex links count, wherever they are in the event
+A Mac notification a minute before a call, with Join on it
+The event panel is quieter, and has reminders, busy or free, and time zones
+Months in Ahead (3)
+A narrow tasks panel shows what's set on one line, with the buttons when you point at a task

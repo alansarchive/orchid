@@ -77,6 +77,12 @@ final class MacCalendarSource: CalendarSource, @unchecked Sendable {
                 event.location = draft.location.isEmpty ? nil : draft.location
                 event.notes = draft.notes.isEmpty ? nil : draft.notes
                 event.url = draft.url.isEmpty ? nil : URL(string: draft.url)
+                if event.availability != .notSupported, (event.availability == .free) == draft.busy { event.availability = draft.busy ? .busy : .free }
+                if let alerts = draft.alerts, alerts != Self.alerts(event) {
+                    // Alarms at a set moment, or at a place, aren't shown, so they stay.
+                    event.alarms = (event.alarms ?? []).filter { !Self.before($0) } + alerts.map { EKAlarm(relativeOffset: -Double($0) * 60) }
+                }
+                if let z = draft.shownZone, !draft.allDay { event.timeZone = TimeZone(identifier: z) }
                 if draft.repeats != .custom, draft.repeats != Self.rule(event), scope != .this || draft.isNew || !event.hasRecurrenceRules {
                     event.recurrenceRules = Self.rules(draft.repeats)
                 }
@@ -91,6 +97,9 @@ final class MacCalendarSource: CalendarSource, @unchecked Sendable {
             Result { try store.remove(Self.find(draft, scope, store), span: scope == .this ? .thisEvent : .futureEvents, commit: true) }
         }.get()
     }
+
+    private static func before(_ a: EKAlarm) -> Bool { a.absoluteDate == nil && a.structuredLocation == nil && a.relativeOffset <= 0 }
+    private static func alerts(_ e: EKEvent) -> [Int] { (e.alarms ?? []).filter(before).map { Int(-$0.relativeOffset / 60) }.sorted() }
 
     /// The exact repeat that was opened, or the first of the series when all of it is meant.
     private static func find(_ draft: EventDraft, _ scope: RepeatScope, _ store: EKEventStore) throws -> EKEvent {
@@ -152,13 +161,16 @@ final class MacCalendarSource: CalendarSource, @unchecked Sendable {
     private static func convert(_ event: EKEvent) -> [CalendarEvent] {
         guard let start = event.startDate, let end = event.endDate, let calendar = event.calendar else { return [] }
         let info = CalendarInfo(id: calendar.calendarIdentifier, title: calendar.title, account: calendar.source?.title ?? "", color: hex(calendar.color), editable: calendar.allowsContentModifications)
-        let draft = EventDraft(eventID: event.eventIdentifier, originalStart: start, title: event.title ?? "", calendarID: info.id,
+        var draft = EventDraft(eventID: event.eventIdentifier, originalStart: start, title: event.title ?? "", calendarID: info.id,
                                start: start, end: end, allDay: event.isAllDay, repeats: rule(event), location: event.location ?? "", notes: event.notes ?? "",
                                url: event.url?.absoluteString ?? "",
                                guests: (event.attendees ?? []).map {
                                    let mail = $0.url.absoluteString.replacingOccurrences(of: "mailto:", with: "")
                                    return Guest(name: $0.name ?? mail, email: mail, answer: answer($0.participantStatus), me: $0.isCurrentUser)
                                })
+        draft.busy = event.availability != .free
+        draft.alerts = alerts(event)
+        draft.zone = event.timeZone.flatMap { $0.identifier == TimeZone.current.identifier ? nil : $0.identifier }
         // Someone else's invitation can't be moved from here.
         return CalendarEvent.days(draft, key: event.eventIdentifier ?? event.calendarItemIdentifier, calendar: info, repeats: event.hasRecurrenceRules,
                                   cancelled: event.status == .canceled, editable: info.editable && (event.organizer == nil || event.organizer?.isCurrentUser == true))
@@ -169,10 +181,11 @@ extension CalendarEvent {
     /// An event as the grid shows it: one piece for each day it's on.
     static func days(_ d: EventDraft, key: String, calendar: CalendarInfo, repeats: Bool, cancelled: Bool = false, editable: Bool) -> [CalendarEvent] {
         var draft = d; draft.cameFrom = calendar.id
+        let call = d.call
         func make(_ day: Int, _ s: Int, _ e: Int, allDay: Bool) -> CalendarEvent {
             CalendarEvent(id: "\(key)@\(Int(d.start.timeIntervalSince1970))#\(day)", title: d.title.isEmpty ? "(no title)" : d.title,
                           calendarID: calendar.id, calendarName: calendar.title, color: calendar.color,
-                          day: day, start: s, end: e, allDay: allDay, repeats: repeats, cancelled: cancelled, editable: editable, details: draft)
+                          day: day, start: s, end: e, allDay: allDay, repeats: repeats, cancelled: cancelled, editable: editable, details: draft, call: call)
         }
         if d.allDay || d.end.timeIntervalSince(d.start) >= 86_400 {
             let first = Day.index(calendarDay: d.start)

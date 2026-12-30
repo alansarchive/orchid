@@ -43,7 +43,8 @@ final class GoogleSource: CalendarSource, @unchecked Sendable {
                     guard let id = c["id"] as? String else { return nil }
                     let role = c["accessRole"] as? String
                     return CalendarInfo(id: Self.id(email, id), title: c["summaryOverride"] as? String ?? c["summary"] as? String ?? id, account: email,
-                                        color: c["backgroundColor"] as? String ?? "#7aa7ff", editable: role == "owner" || role == "writer")
+                                        color: c["backgroundColor"] as? String ?? "#7aa7ff", editable: role == "owner" || role == "writer",
+                                        alerts: (c["defaultReminders"] as? [[String: Any]])?.filter { $0["method"] as? String == "popup" }.compactMap { $0["minutes"] as? Int })
                 }.sorted { ($0.title != email ? 1 : 0, $0.title) < ($1.title != email ? 1 : 0, $1.title) }
             } catch {
                 out += lock.withLock { lists.filter { $0.account == email } }
@@ -202,7 +203,18 @@ final class GoogleSource: CalendarSource, @unchecked Sendable {
                            allDay: start.allDay, location: e["location"] as? String ?? "", notes: plain(e["description"] as? String ?? ""))
         d.series = e["recurringEventId"] as? String
         d.repeats = d.series.map { rules[$0].map(repeats) ?? .custom } ?? .never
-        d.meet = e["hangoutLink"] as? String ?? ""
+        // Zoom and others put theirs with the conference, not in hangoutLink.
+        let ways = (e["conferenceData"] as? [String: Any])?["entryPoints"] as? [[String: Any]] ?? []
+        d.meet = e["hangoutLink"] as? String ?? ways.first { $0["entryPointType"] as? String == "video" }?["uri"] as? String ?? ""
+        if d.call == nil { d.linked = CallLink.find(e["description"] as? String ?? "")?.url.absoluteString ?? "" }
+        d.busy = e["transparency"] as? String != "transparent"
+        switch e["visibility"] as? String { case "public": d.visibility = .open; case "private", "confidential": d.visibility = .closed; default: break }
+        if let r = e["reminders"] as? [String: Any], r["useDefault"] as? Bool != true {
+            let all = r["overrides"] as? [[String: Any]] ?? []
+            func times(_ way: String) -> [Int] { all.filter { $0["method"] as? String == way }.compactMap { $0["minutes"] as? Int }.sorted() }
+            d.alerts = times("popup"); d.mailAlerts = times("email")
+        }
+        if let z = (e["start"] as? [String: Any])?["timeZone"] as? String, z != TimeZone.current.identifier, TimeZone(identifier: z) != nil { d.zone = z }
         d.guests = (e["attendees"] as? [[String: Any]] ?? []).compactMap { a in
             guard let mail = a["email"] as? String, a["resource"] as? Bool != true else { return nil }
             return Guest(name: a["displayName"] as? String ?? mail, email: mail, answer: a["responseStatus"] as? String ?? "needsAction",
@@ -225,7 +237,7 @@ final class GoogleSource: CalendarSource, @unchecked Sendable {
             body["start"] = ["date": dayText(d.start), "dateTime": NSNull(), "timeZone": NSNull()] as [String: Any]
             body["end"] = ["date": dayText(after), "dateTime": NSNull(), "timeZone": NSNull()] as [String: Any]
         } else {
-            let zone = TimeZone.current.identifier
+            let zone = d.savedZone
             body["start"] = ["dateTime": stamp(d.start), "timeZone": zone, "date": NSNull()] as [String: Any]
             body["end"] = ["dateTime": stamp(d.end), "timeZone": zone, "date": NSNull()] as [String: Any]
         }
@@ -238,7 +250,7 @@ final class GoogleSource: CalendarSource, @unchecked Sendable {
         if was == nil ? !d.location.isEmpty : was!.location != d.location { b["location"] = d.location }
         let notes = d.url.isEmpty ? d.notes : [d.notes, d.url].filter { !$0.isEmpty }.joined(separator: "\n")
         if was == nil ? !notes.isEmpty : was!.notes != notes { b["description"] = notes }
-        if was == nil || was!.start != d.start || was!.end != d.end || was!.allDay != d.allDay { times(d, into: &b) }
+        if was == nil || was!.start != d.start || was!.end != d.end || was!.allDay != d.allDay || was!.savedZone != d.savedZone { times(d, into: &b) }
         if was == nil ? !d.guests.isEmpty : was!.guests != d.guests {
             b["attendees"] = d.guests.map { g -> [String: Any] in
                 var a: [String: Any] = ["email": g.email, "responseStatus": g.answer]
@@ -247,7 +259,20 @@ final class GoogleSource: CalendarSource, @unchecked Sendable {
                 return a
             }
         }
-        if d.addMeet, d.meet.isEmpty { b["conferenceData"] = ["createRequest": ["requestId": UUID().uuidString, "conferenceSolutionKey": ["type": "hangoutsMeet"]]] }
+        if was == nil ? !d.busy : was!.busy != d.busy { b["transparency"] = d.busy ? "opaque" : "transparent" }
+        if was == nil ? d.visibility != .usual : was!.visibility != d.visibility { b["visibility"] = d.visibility.rawValue }
+        if was == nil ? d.alerts != nil : was!.alerts != d.alerts {
+            if let mine = d.alerts {
+                var all: [[String: Any]] = mine.map { ["method": "popup", "minutes": $0] }
+                all += d.mailAlerts.map { ["method": "email", "minutes": $0] }
+                // Google takes five at most.
+                b["reminders"] = ["useDefault": false, "overrides": Array(all.prefix(5))] as [String: Any]
+            } else { b["reminders"] = ["useDefault": true] }
+        }
+        // An event that's put back, or a series that's split, gets a Meet of its own.
+        let again = was == nil && CallLink.find(d.meet)?.kind == .meet
+        if let was, !was.meet.isEmpty, d.meet.isEmpty, !d.addMeet { b["conferenceData"] = NSNull() }
+        if (d.addMeet && d.meet.isEmpty) || again { b["conferenceData"] = ["createRequest": ["requestId": UUID().uuidString, "conferenceSolutionKey": ["type": "hangoutsMeet"]]] }
         return b
     }
 

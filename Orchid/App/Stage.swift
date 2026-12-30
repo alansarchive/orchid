@@ -269,6 +269,7 @@ final class StageView: FlippedView {
             l.shadowOpacity = over ? 0.45 : 0; l.shadowRadius = 24; l.shadowColor = .black
         }
         put(grip, now.panel > 0 ? NSRect(x: w - now.panel - 8, y: 0, width: 16, height: h) : NSRect(x: w - 10, y: 0, width: 10, height: h))
+        grip.moved()
     }
 }
 
