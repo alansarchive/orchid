@@ -9,6 +9,8 @@ final class DemoCalendarSource: CalendarSource {
         CalendarInfo(id: "a", title: "Personal", account: "one@example.com", color: "#7aa7ff", editable: true),
         CalendarInfo(id: "b", title: "Team", account: "two@example.com", color: "#ff5c8a", editable: true),
         CalendarInfo(id: "c", title: "Holidays", account: "one@example.com", color: "#9aa7a8", editable: false),
+        CalendarInfo(id: "h2", title: "Holidays", account: "two@example.com", color: "#69c9a0", editable: false),
+        CalendarInfo(id: "h3", title: "Holidays in the United States", account: "three@example.com", color: "#f0a35e", editable: false),
     ]
 
     init() {
@@ -26,6 +28,12 @@ final class DemoCalendarSource: CalendarSource {
         } else if Bench.isOn { for d in -30..<60 { for i in 0..<6 { add(i % 2 == 0 ? "a" : "b", d, 540 + i * 100, 600 + i * 100, "Something on \(i + 1) with a longer name") } } }
         var trip = EventDraft(eventID: "trip", title: "Holiday", calendarID: "c", start: Day.date(w + 4), end: Day.date(w + 5)); trip.allDay = true
         drafts.append(trip)
+        if ProcessInfo.processInfo.arguments.contains("-busy") {
+            for c in ["c", "h2", "h3"] { for d in [1, 3] {
+                var h = EventDraft(eventID: "\(c)\(d)", title: d == 1 ? "New Year's Eve" : "A holiday with quite a long name", calendarID: c, start: Day.date(w + d), end: Day.date(w + d + 1)); h.allDay = true
+                drafts.append(h)
+            } }
+        }
     }
 
     func connect() async -> CalendarAccess { .allowed }

@@ -138,7 +138,7 @@ final class CalendarGrid: NSView {
 
     /// Called as a side panel starts to slide, with how much wider or narrower the calendar ends up.
     func willSlide(by change: CGFloat) {
-        guard ready, colW > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        guard ready, colW > 0, !Still.on else { return }
         if link != nil { finishAnimation() }
         let end = max(1, area + change), home = slide?.home ?? offset.x / colW
         if isDay {
@@ -519,6 +519,12 @@ final class CalendarGrid: NSView {
     // MARK: Moving
     func swipe(by dx: CGFloat) { scroll.contentView.scroll(to: NSPoint(x: offset.x + dx, y: offset.y)); scroll.reflectScrolledClipView(scroll.contentView) }
     func swipeStart() { swipeBegan() }
+    /// Up or down, for the check. False once it can't go further.
+    func roll(by dy: CGFloat) -> Bool {
+        let most = max(0, doc.frame.height - scroll.contentView.bounds.height), y = min(max(0, offset.y + dy), most)
+        scroll.contentView.scroll(to: NSPoint(x: offset.x, y: y)); scroll.reflectScrolledClipView(scroll.contentView)
+        return y > 0 && y < most
+    }
     func swipeEnd() { settled() }
 
     func select(_ day: Int) {
@@ -590,7 +596,7 @@ final class CalendarGrid: NSView {
         let maxY = max(0, GridMetrics.height - bounds.height)
         animFrom = (colW, offset.x, offset.y)
         animTo = (width, x, min(max(0, y), maxY))
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { finishAnimation(); return }
+        if Still.on { finishAnimation(); return }
         animLength = length
         animStart = CACurrentMediaTime()
         if link == nil {

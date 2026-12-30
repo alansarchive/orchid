@@ -8,7 +8,8 @@ import CoreText
 /// Only what's on now, over a slowly moving forest.
 struct PresentView: View {
     @Bindable var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var still: Bool { reduced && !DemoCalendarSource.isOn }
     @State private var shown = false
     @State private var light: CGFloat = 0.02
     @State private var glow = 0.0

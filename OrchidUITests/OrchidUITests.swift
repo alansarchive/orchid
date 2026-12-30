@@ -4,9 +4,10 @@ import XCTest
 final class OrchidUITests: XCTestCase {
     private var app: XCUIApplication!
     override func setUp() { continueAfterFailure = true }
-    private func launch(_ more: [String]) {
+    private func launch(tasks: Bool, side: Bool = true, _ more: [String]) {
         app = XCUIApplication()
-        app.launchArguments = ["-demo", "YES", "-busy", "YES", "-sidebar", "YES", "-ApplePersistenceIgnoreState", "YES"] + more
+        // <true/> and not YES: the app reads these as yes or no, and a word would count as yes.
+        app.launchArguments = ["-demo", "YES", "-busy", "YES", "-sidebar", side ? "<true/>" : "<false/>", "-tasks", tasks ? "<true/>" : "<false/>", "-ApplePersistenceIgnoreState", "YES"] + more
         app.launch()
     }
     private func shot(_ name: String) {
@@ -14,19 +15,28 @@ final class OrchidUITests: XCTestCase {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appendingPathComponent(name + ".png"))
     }
-    /// Pictures twice a second while the app plays one slide, 30 times slower than usual.
-    private func film(_ name: String, _ more: [String]) {
-        launch(["-slow", "YES"] + more); let start = Date()
-        while Date().timeIntervalSince(start) < 4 { usleep(100_000) }
-        for i in 0..<26 { shot(String(format: "%@-%02d", name, i)); usleep(350_000) }
+    private func film(_ name: String, _ count: Int, tasks: Bool, _ more: [String]) {
+        launch(tasks: tasks, more); usleep(4_500_000)
+        for i in 0..<count { shot(String(format: "%@-%02d", name, i)); usleep(300_000) }
     }
-    func test1Film() { film("f-close", ["-tasks", "YES", "-film", "tasks"]); film("f-side", ["-tasks", "NO", "-film", "sidebar"]); film("f-swipe", ["-tasks", "NO", "-film", "swipe"]) }
-    func test2Narrow() {
-        for wide in [560, 700, 725, 760, 820] {
-            for (state, tasks) in [("week", "NO"), ("week", "YES"), ("details", "NO"), ("day", "YES"), ("month", "YES")] {
-                launch(["-wide", "\(wide)", "-state", state, "-tasks", tasks]); sleep(3); shot("n-\(wide)-\(state)-\(tasks)")
-            }
+    func test1Film() {
+        film("f-close", 18, tasks: true, ["-slow", "YES", "-film", "tasks"])
+        film("f-open", 18, tasks: false, ["-slow", "YES", "-film", "tasks"])
+        film("f-side", 14, tasks: true, ["-slow", "YES", "-film", "sidebar"])
+        film("f-back", 18, tasks: true, ["-slow", "YES", "-film", "back"])
+        film("f-flurry", 34, tasks: true, ["-film", "flurry"])
+    }
+    func test2Sizes() {
+        for wide in [560, 725, 1000] {
+            for state in ["week", "details", "day", "month"] { for tasks in [false, true] where !(tasks && state == "details") {
+                launch(tasks: tasks, ["-wide", "\(wide)", "-state", state]); sleep(3); shot("n-\(wide)-\(state)-\(tasks ? "tasks" : "bare")")
+            } }
         }
-        launch(["-wide", "740", "-state", "week", "-tasks", "YES", "-panelWidth", "480"]); sleep(3); shot("n-740-widepanel")
+        launch(tasks: true, ["-wide", "740", "-panelWidth", "<real>480</real>"]); sleep(3); shot("n-740-widepanel")
+        launch(tasks: false, side: false, ["-wide", "560"]); sleep(3); shot("n-560-noside")
+        launch(tasks: false, ["-wide", "1000", "-state", "present"]); sleep(4); shot("n-1000-present")
+        launch(tasks: false, ["-wide", "560", "-state", "present"]); sleep(4); shot("n-560-present")
+        // One and two days, bare.
+        for wide in [330, 420] { launch(tasks: false, ["-wide", "\(wide)"]); sleep(3); shot("n-\(wide)-week") }
     }
 }

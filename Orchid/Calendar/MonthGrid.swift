@@ -70,7 +70,7 @@ final class MonthGrid: NSView {
 
     private func go(_ m: Int) {
         top = m
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { jump(m); return }
+        if Still.on { jump(m); return }
         glide = (scroll.contentView.bounds.origin.y, limit(months[m].y - 58), 0)
         if link == nil { link = displayLink(target: self, selector: #selector(step)); link?.add(to: .main, forMode: .common) }
     }
@@ -82,6 +82,13 @@ final class MonthGrid: NSView {
     }
     private func stop() { link?.invalidate(); link = nil }
     func wheel() { stop() }
+    /// Up or down, for the check. False once it can't go further.
+    func roll(by dy: CGFloat) -> Bool {
+        stop()
+        let most = max(0, doc.frame.height - scroll.contentView.bounds.height), y = min(max(0, scroll.contentView.bounds.origin.y + dy), most)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y)); scroll.reflectScrolledClipView(scroll.contentView)
+        return y > 0 && y < most
+    }
 
     override func layout() {
         super.layout()

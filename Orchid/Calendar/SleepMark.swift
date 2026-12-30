@@ -20,7 +20,7 @@ final class SleepMark: NSView {
         return i.layerContents(forContentsScale: 2)
     }
     private static let rooster = picture("rooster"), roosterAwake = picture("rooster-awake"), owl = picture("owl")
-    private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private var still: Bool { Still.on }
 
     init(wake: Bool) {
         self.wake = wake

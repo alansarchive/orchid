@@ -17,6 +17,7 @@ final class Bench: NSObject {
         guard let view = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true })?.contentView else { return }
         try? await Task.sleep(for: .seconds(DemoCalendarSource.isOn ? 3 : 12))
         let width = model.panelWidth
+        print("BENCH reduce motion is \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? "on" : "off") here")
         print("BENCH window \(Int(view.bounds.width)) wide, \(model.weekGrid?.shownBlocks ?? 0) blocks")
         let link = view.displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
@@ -61,6 +62,23 @@ final class Bench: NSObject {
                 print("BENCH tasks \(tasks ? "open" : "closed")")
                 await swipe(900); await swipe(3500)
             }
+            func roll(_ name: String, _ by: @escaping (CGFloat) -> Bool) async {
+                for speed in [600.0, 3000.0] {
+                    await check("\(name) up and down at \(Int(speed))", 1.0) { i in
+                        Task {
+                            var last = CACurrentMediaTime(), way: CGFloat = i % 2 == 0 ? 1 : -1; let end = last + 0.9
+                            while last < end { try? await Task.sleep(for: .milliseconds(7)); let n = CACurrentMediaTime(); if !by(way * speed * (n - last)) { way = -way }; last = n }
+                        }
+                    }
+                }
+            }
+            await roll("week") { model.weekGrid?.roll(by: $0) ?? false }
+            model.openDay(model.today); try? await Task.sleep(for: .seconds(1))
+            await roll("open day") { model.dayGrid?.roll(by: $0) ?? false }
+            model.closeDay(); try? await Task.sleep(for: .seconds(1))
+            model.show(.month); try? await Task.sleep(for: .seconds(1))
+            await roll("month") { model.monthGrid?.roll(by: $0) ?? false }
+            model.show(.week); try? await Task.sleep(for: .seconds(1))
             await check("tasks panel", 0.36) { _ in model.toggleTasks() }
             await check("sidebar", 0.36) { _ in model.toggleSidebar() }
             fflush(stdout); exit(0)
@@ -110,6 +128,7 @@ final class Bench: NSObject {
         if d.string(forKey: "state") == "details" { if let b = model.real(Day.today).first(where: { $0.event != nil }) { model.open(b) } }
         if d.string(forKey: "state") == "day" { model.openDay(Day.today) }
         if d.string(forKey: "state") == "month" { model.show(.month) }
+        if d.string(forKey: "state") == "present" { model.present() }
         guard let f = d.string(forKey: "film") else { return }
         try? await Task.sleep(for: .seconds(6))
         if f == "swipe" {
@@ -118,6 +137,18 @@ final class Bench: NSObject {
             while last - start < 9 { try? await Task.sleep(for: .milliseconds(7)); let n = CACurrentMediaTime(); model.weekGrid?.swipe(by: (n - start < 4.5 ? 1 : -1) * 3000 * (n - last)); last = n }
             model.weekGrid?.swipeEnd(); return
         }
+        if f == "flurry" {
+            // Everything opened and closed again before it's finished, then left to rest.
+            for _ in 0..<4 {
+                for act in [model.toggleTasks, model.toggleSidebar] { for _ in 0..<6 { act(); try? await Task.sleep(for: .milliseconds(110)) } }
+                for i in 0..<6 { if i % 2 == 0 { model.openDay(model.today) } else { model.closeDay() }; try? await Task.sleep(for: .milliseconds(110)) }
+            }
+            return
+        }
+        if f == "back" { model.toggleTasks(); try? await Task.sleep(for: .seconds(1.2)); model.toggleTasks(); try? await Task.sleep(for: .seconds(1.2)); model.toggleTasks(); return }
         if f == "tasks" { model.toggleTasks() } else { model.toggleSidebar() }
     }
 }
+
+/// GitHub's Mac has Reduce Motion switched on, so nothing would move in the check. With made-up calendars it's ignored.
+enum Still { static var on: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !DemoCalendarSource.isOn } }

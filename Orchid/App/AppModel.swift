@@ -50,6 +50,7 @@ final class AppModel {
     let people = People()
     @ObservationIgnored weak var weekGrid: CalendarGrid?
     @ObservationIgnored weak var dayGrid: CalendarGrid?
+    @ObservationIgnored weak var monthGrid: MonthGrid?
     /// The calendar that's in front.
     var grid: CalendarGrid? { dayOpen ? dayGrid : weekGrid }
     @ObservationIgnored private var loaded: ClosedRange<Int>?
