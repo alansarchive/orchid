@@ -1,5 +1,4 @@
-Craft tasks show here, and ticks, times, days and deadlines go back to Craft
-P hides and shows the plan on the selected day
-Scrolling the month is smooth
-Short event titles aren't cut by the date bubbles any more
-Updates come from inside Orchid, like this one
+Back shows what got done, area by area, and how long it took (1)
+Ahead shows where each area is going, from your Craft pages (3)
+Orchid asks how long a task took when you tick it
+The tasks panel opens the areas with something today, counts each filter, and shows what's done
