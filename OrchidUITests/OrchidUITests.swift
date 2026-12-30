@@ -36,7 +36,8 @@ final class OrchidUITests: XCTestCase {
         launch(tasks: false, side: false, ["-wide", "560"]); sleep(3); shot("n-560-noside")
         launch(tasks: false, ["-wide", "1000", "-state", "present"]); sleep(4); shot("n-1000-present")
         launch(tasks: false, ["-wide", "560", "-state", "present"]); sleep(4); shot("n-560-present")
-        // One and two days, bare.
-        for wide in [330, 420] { launch(tasks: false, ["-wide", "\(wide)"]); sleep(3); shot("n-\(wide)-week") }
+        // As few days as it goes.
+        launch(tasks: false, ["-wide", "520"]); sleep(3); shot("n-520-week")
+        launch(tasks: true, ["-wide", "722", "-panelWidth", "<real>480</real>"]); sleep(3); shot("n-722-widepanel")
     }
 }
