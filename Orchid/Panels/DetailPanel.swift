@@ -14,7 +14,7 @@ struct DetailPanel: View {
                     Button { model.closePanel() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30) }
                         .buttonStyle(.plain).foregroundStyle(Color.mute).help("Close without saving (Esc)")
                 }
-                if model.draft != nil { EventEditor(model: model, editable: model.detail?.event?.editable ?? true) }
+                if model.draft != nil { EventEditor(model: model, editable: model.detail?.event?.editable ?? true).id(model.detail?.id ?? "new\(model.making)").transition(.identity) }
                 else if let b = model.detail { summary(b) }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)

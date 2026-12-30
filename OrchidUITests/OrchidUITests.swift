@@ -26,20 +26,24 @@ final class OrchidUITests: XCTestCase {
         func fresh() { launch(tasks: false, ["-state", "details"]); sleep(3) }
         func reads(_ name: String) { for f in ["Starts at", "Ends at"] { print("FIELD \(name) \(f): \(app.textFields[f].exists ? "\(app.textFields[f].value ?? "")" : "gone")") } }
         fresh()
-        let starts = app.textFields["Starts at"]
-        func type(_ t: String) { starts.click(); app.typeKey("a", modifierFlags: .command); app.typeText(t) }
-        func meeting(_ name: String) { for e in app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Meeting 1 about'")).allElementsBoundByIndex.prefix(4) { print("BLOCK \(name): \(e.label) \(e.frame)") } }
-        meeting("before"); type("1320"); app.typeKey(.return, modifierFlags: []); sleep(1); reads("return"); shot("e-1-return"); app.buttons["Save"].firstMatch.click(); sleep(2); meeting("return, saved"); shot("e-2-return-saved")
-        fresh(); type("1320"); app.buttons["Save"].firstMatch.click(); sleep(2); meeting("saved at once"); shot("e-3-saved-at-once")
-        fresh(); type("1320"); app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.29)).click(); sleep(2); reads("clicked away"); meeting("clicked away"); shot("e-4-clicked-away")
-        fresh(); type("1320"); app.typeKey(.tab, modifierFlags: []); sleep(1); reads("tab"); shot("e-5-tab")
-        fresh(); type("banana"); app.typeKey(.return, modifierFlags: []); sleep(1); reads("nonsense")
-        fresh(); app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Starts on'")).firstMatch.click(); sleep(1)
-        app.typeKey(.escape, modifierFlags: []); sleep(1); reads("esc in the day picker"); shot("e-6-esc")
-        app.typeKey(.escape, modifierFlags: []); sleep(1); reads("esc again")
-        launch(tasks: false, []); sleep(2); app.typeKey("t", modifierFlags: []); sleep(1)
-        let mid = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)); mid.hover()
-        app.windows.firstMatch.scroll(byDeltaX: 0, deltaY: -2000); sleep(1); shot("e-7-early")
+        let starts = app.textFields["Starts at"], ends = app.textFields["Ends at"]
+        func type(_ t: String, _ f: XCUIElement) { f.click(); app.typeKey("a", modifierFlags: .command); app.typeText(t) }
+        func moved(_ name: String, _ a: String, _ b: String) {
+            sleep(2)
+            let n = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Early flight, \(a)–\(b)")).count
+            print("BLOCK \(name): \(a) to \(b) found \(n)"); XCTAssertGreaterThan(n, 0, name)
+        }
+        type("1320", starts); app.buttons["Save"].firstMatch.click(); moved("saved at once", "13:20", "14:20"); shot("e-1-saved-at-once")
+        fresh(); type("1320", starts); app.typeKey(.return, modifierFlags: .command); moved("command return", "13:20", "14:20")
+        fresh(); type("1320", starts); app.typeKey(.tab, modifierFlags: []); sleep(1); reads("tab"); shot("e-2-tab")
+        app.typeKey(.tab, modifierFlags: []); sleep(1); reads("tab twice"); app.buttons["Save"].firstMatch.click(); moved("tab twice, saved", "13:20", "14:20")
+        fresh(); type("1320", starts); app.typeKey(.tab, modifierFlags: []); app.typeText("1500"); reads("both typed"); app.buttons["Save"].firstMatch.click(); moved("both typed", "13:20", "15:00")
+        fresh(); type("0610", ends); app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.29)).click(); moved("end typed, clicked away", "04:40", "06:10")
+        fresh(); type("1320", starts); app.typeKey(.escape, modifierFlags: []); sleep(1); app.typeKey(.escape, modifierFlags: []); sleep(1); reads("esc")
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Early flight, 13:20–14:20'")).count, 0)
+        // The outline of an event that another one lies on.
+        launch(tasks: false, ["-state", "details"]); sleep(3)
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.41, dy: 0.24)).click(); sleep(2); shot("e-3-outline")
     }
     func test3Craft() {
         launch(tasks: true, ["-fakeGoogle", "YES"]); sleep(3); shot("k-craft")

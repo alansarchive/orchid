@@ -55,6 +55,7 @@ struct GuestField: View {
     let model: AppModel
     let draft: EventDraft
     let editable: Bool
+    @State private var id = UUID()
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -83,12 +84,18 @@ struct GuestField: View {
                 Text("Guests can only be invited from a Google calendar.").font(Theme.text(12.5)).foregroundStyle(Color.mute)
             }
         }
+        // An address you typed counts when you save, also without Return.
+        .onChange(of: text) {
+            if text.isEmpty { Typing.open[id] = nil; return }
+            Typing.open[id] = { keep in if keep, let (name, mail) = People.address(text) { add(mail, name ?? mail, stay: false) } }
+        }
+        .onDisappear { Typing.open[id] = nil }
     }
 
-    private func add(_ mail: String, _ name: String) {
+    private func add(_ mail: String, _ name: String, stay: Bool = true) {
         model.editDraft { d in if !d.guests.contains(where: { $0.email == mail }) { d.guests.append(Guest(name: name, email: mail)) } }
         text = ""
-        focused = true
+        if stay { focused = true }
     }
 }
 
