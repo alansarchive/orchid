@@ -6,6 +6,8 @@ final class Bench: NSObject {
     /// Without `-demo` it's your own calendars that are measured. Nothing in them is touched.
     nonisolated static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-bench") }
     private var gaps: [Double] = [], last: CFTimeInterval = 0
+    /// How long each turn of the main thread took: Orchid's own work, apart from what the rest of the Mac is doing.
+    private var turns: [Double] = [], woke: CFTimeInterval = 0
 
     @objc private func tick(_ l: CADisplayLink) {
         let now = CACurrentMediaTime()
@@ -20,18 +22,25 @@ final class Bench: NSObject {
         print("BENCH window \(Int(view.bounds.width)) wide, \(model.weekGrid?.shownBlocks ?? 0) blocks")
         let link = view.displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
+        let watch = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue, true, .max) { [weak self] _, a in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if a == .afterWaiting { self.woke = CACurrentMediaTime() } else if self.woke > 0 { self.turns.append((CACurrentMediaTime() - self.woke) * 1000) }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
         func measure(_ name: String, _ seconds: Double, _ act: (Int) -> Void) async {
-            var all: [Double] = []
+            var all: [Double] = [], work: [Double] = []
             for i in 0..<6 {
-                gaps = []; last = 0
+                gaps = []; last = 0; turns = []
                 act(i)
                 try? await Task.sleep(for: .seconds(seconds))
-                all += gaps
+                all += gaps; work += turns
                 try? await Task.sleep(for: .milliseconds(250))
             }
             // Counted against the screen's own pace, so a motion that's slow all the way through shows up.
             let s = all.sorted(), pace = 1000 / Double(NSScreen.main?.maximumFramesPerSecond ?? 60)
-            print(String(format: "BENCH %@: usual %.1f ms, 95%% %.1f ms, worst %.1f ms, missed %d of %d", name, s[s.count / 2], s[Int(Double(s.count) * 0.95)], s.last!, s.reduce(0) { $0 + max(0, Int(($1 / pace).rounded()) - 1) }, Int(all.reduce(0, +) / pace)))
+            print(String(format: "BENCH %@: usual %.1f ms, 95%% %.1f ms, worst %.1f ms, missed %d of %d; own work worst %.1f ms, over 8 ms %d times", name, s[s.count / 2], s[Int(Double(s.count) * 0.95)], s.last!, s.reduce(0) { $0 + max(0, Int(($1 / pace).rounded()) - 1) }, Int(all.reduce(0, +) / pace), work.max() ?? 0, work.filter { $0 > 8 }.count))
             fflush(stdout)
         }
         if ProcessInfo.processInfo.arguments.contains("-panels") {
