@@ -11,6 +11,8 @@ final class Craft {
         var day: Int?, due: Int?
         var finished: Date?
         var doc: String, docID: String
+        /// Everything else Craft says about it, like how it repeats, to see that a change left it alone.
+        var rest: String
     }
 
     private(set) var ready = false
@@ -62,7 +64,7 @@ final class Craft {
         if !key.isEmpty { q.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         if let body { q.httpBody = try JSONSerialization.data(withJSONObject: body); q.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         for attempt in 0..<3 {
-            let (data, response) = try await URLSession.shared.data(for: q)
+            let (data, response) = try await Self.session.data(for: q)
             let http = response as? HTTPURLResponse, status = http?.statusCode ?? 0
             // Too many at once. Craft says how long to wait, and nothing was changed.
             if status == 429, attempt < 2 {
@@ -86,7 +88,8 @@ final class Craft {
             guard let id = o["id"] as? String, let text = o["markdown"] as? String, let info = o["taskInfo"] as? [String: Any], let state = info["state"] as? String else { return nil }
             let place = o["location"] as? [String: Any] ?? [:]
             return Item(id: id, markdown: text, state: state, day: Self.day(info["scheduleDate"]), due: Self.day(info["deadlineDate"]),
-                        finished: Self.moment(o["completedAt"] ?? info["completedAt"]), doc: place["title"] as? String ?? "", docID: (place["documentId"] as? String ?? "").uppercased())
+                        finished: Self.moment(o["completedAt"] ?? info["completedAt"]), doc: place["title"] as? String ?? "", docID: (place["documentId"] as? String ?? "").uppercased(),
+                        rest: Self.rest(info))
         }
         guard found.count == items.count || !found.isEmpty else { throw CalendarProblem("Craft's tasks came in a form Orchid doesn't know.") }
         count = found.count
@@ -105,24 +108,49 @@ final class Craft {
             case .day(let d): info["scheduleDate"] = Self.text(d); want.day = d
             case .due(let d): info["deadlineDate"] = Self.text(d); want.due = d
             case .minutes(let m):
-                guard let new = Self.retimed(before.markdown, minutes: m) else { throw CalendarProblem("That title can't be changed safely from here, so set its time in Craft.") }
+                guard before.state == "todo", let new = Self.retimed(before.markdown, minutes: m) else { throw CalendarProblem("That title can't be changed safely from here, so set its time in Craft.") }
                 if new != before.markdown { body["markdown"] = new; want.markdown = new }
             }
         }
-        if !info.isEmpty { body["taskInfo"] = info }
+        if !info.isEmpty {
+            // Its other date goes along as it is, in case Craft takes these as the whole of it.
+            if info["scheduleDate"] == nil, let d = before.day { info["scheduleDate"] = Self.text(d) }
+            if info["deadlineDate"] == nil, let d = before.due { info["deadlineDate"] = Self.text(d) }
+            body["taskInfo"] = info
+        }
         guard body.count > 1 else { return try await read() }
         _ = try await call("/tasks", method: "PUT", body: ["tasksToUpdate": [body]])
         var after: [Item] = []
         for wait in [0.0, 2.0] {
             if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
             after = try await read()
-            if let now = after.first(where: { $0.id == id }), now.state == want.state, now.day == want.day, now.due == want.due, Self.clean(now.markdown) == Self.clean(want.markdown) { return after }
+            if let now = after.first(where: { $0.id == id }), now.state == want.state, now.day == want.day, now.due == want.due, now.markdown == want.markdown, now.rest == want.rest || info["state"] != nil { return after }
         }
-        problem = "Craft didn't keep that change as asked, so Orchid shows what Craft has."
+        problem = "Craft didn't keep \u{201c}\(Self.split(before.markdown).title)\u{201d} quite as asked. Orchid shows what Craft has now, so please check that task there."
         return after
     }
 
+    /// Never goes along to another address, so the key can't either.
+    private final class Stay: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest n: URLRequest) async -> URLRequest? {
+            n.url?.scheme == task.originalRequest?.url?.scheme && n.url?.host() == task.originalRequest?.url?.host() ? n : nil
+        }
+    }
+    nonisolated private static let session = URLSession(configuration: .ephemeral, delegate: Stay(), delegateQueue: nil)
+
     // MARK: Reading what Craft writes
+
+    nonisolated private static func rest(_ info: [String: Any]) -> String {
+        let more = info.filter { !["state", "scheduleDate", "deadlineDate", "completedAt", "canceledAt"].contains($0.key) }
+        return (try? JSONSerialization.data(withJSONObject: more, options: .sortedKeys)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+    /// The time at the end of a title. In "Run 5-10 min" the 5 is part of it, so that isn't one.
+    nonisolated private static func time(_ t: String) -> (from: String.Index, minutes: Int)? {
+        guard let m = t.firstMatch(of: ending), let n = Double(m.1) else { return nil }
+        let at = m.range.lowerBound
+        if !t[at].isWhitespace, at > t.startIndex, t[t.index(before: at)].isNumber { return nil }
+        return (at, Int((n * (m.2.lowercased().hasPrefix("h") ? 60 : 1)).rounded()))
+    }
 
     nonisolated private static let ending = #/\s*(?:-|–|—|→|->)\s*(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m)\s*$/#.ignoresCase()
     nonisolated private static let box = #/^[\s>]*- \[.\]\s*/#
@@ -130,10 +158,7 @@ final class Craft {
     /// The words of a task, and the minutes written at the end of them.
     nonisolated static func split(_ markdown: String) -> (title: String, minutes: Int) {
         var t = clean(markdown), minutes = 0
-        if let m = t.firstMatch(of: ending), let n = Double(m.1) {
-            minutes = Int((n * (m.2.lowercased().hasPrefix("h") ? 60 : 1)).rounded())
-            t = String(t[..<m.range.lowerBound]).trimmingCharacters(in: .whitespaces)
-        }
+        if let e = time(t) { minutes = e.minutes; t = String(t[..<e.from]).trimmingCharacters(in: .whitespaces) }
         return (t.isEmpty ? "Untitled task" : t, minutes)
     }
     nonisolated private static func clean(_ markdown: String) -> String {
@@ -141,12 +166,16 @@ final class Craft {
     }
     /// The same title with another time at its end. Everything before that stays exactly as it was.
     nonisolated static func retimed(_ markdown: String, minutes: Int) -> String? {
-        guard !markdown.contains("\n") else { return nil }
+        // A nested task, a quote or a heading could lose its place when it's written back.
+        guard !markdown.contains("\n"), let first = markdown.first, !first.isWhitespace, first != ">", first != "#" else { return nil }
         var t = markdown
-        if let m = t.firstMatch(of: ending) { t = String(t[..<m.range.lowerBound]) } else { while t.last == " " { t.removeLast() } }
+        if let e = time(t) { t = String(t[..<e.from]) }
+        // The time is inside bold or a link, where it can't be told apart safely.
+        else if split(markdown).minutes > 0 { return nil }
+        else { while t.last == " " { t.removeLast() } }
         guard !t.replacing(box, with: "").trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        let time = minutes < 60 || minutes % 30 != 0 ? "\(minutes) min" : minutes == 60 ? "1 hour" : minutes % 60 == 0 ? "\(minutes / 60) hours" : "\(minutes / 60).5 hours"
-        return minutes == 0 ? t : t + " - " + time
+        let ends = minutes < 60 || minutes % 30 != 0 ? "\(minutes) min" : minutes == 60 ? "1 hour" : minutes % 60 == 0 ? "\(minutes / 60) hours" : "\(minutes / 60).5 hours"
+        return minutes == 0 ? t : t + " - " + ends
     }
     nonisolated static func day(_ any: Any?) -> Int? {
         let p = (any as? String ?? "").prefix(10).split(separator: "-").compactMap { Int($0) }

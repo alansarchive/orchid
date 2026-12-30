@@ -21,6 +21,9 @@ final class Updater {
     nonisolated static let home = URL(fileURLWithPath: NSHomeDirectory())
     nonisolated private static let key = home.appendingPathComponent(".ssh/orchid_readonly")
     nonisolated private static let folder = Store.folder.appendingPathComponent("updates", isDirectory: true)
+    /// GitHub's own key, as it publishes it, so nothing can stand in for GitHub.
+    nonisolated private static let github = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
+    nonisolated private static let hosts = folder.appendingPathComponent("github_known_hosts")
     nonisolated private static let source = "git@github.com:alansarchive/orchid.git"
     nonisolated static var build: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0 }
 
@@ -75,7 +78,7 @@ final class Updater {
         let p = Process(), out = Pipe(), wrong = Pipe()
         p.executableURL = URL(fileURLWithPath: tool); p.arguments = args
         var env = ProcessInfo.processInfo.environment
-        env["GIT_SSH_COMMAND"] = "/usr/bin/ssh -i '\(key.path)' -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15"
+        env["GIT_SSH_COMMAND"] = "/usr/bin/ssh -i '\(key.path)' -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile='\"\(hosts.path)\"'"
         env["GIT_TERMINAL_PROMPT"] = "0"
         p.environment = env
         p.standardInput = FileHandle.nullDevice; p.standardError = wrong
@@ -92,6 +95,7 @@ final class Updater {
     /// Nil when there's nothing new since `old`. What's new is fetched right away, so putting it in place is quick.
     nonisolated private static func look(_ old: String) throws -> (commit: String, version: Version)? {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try github.write(to: hosts, atomically: true, encoding: .utf8)
         if !FileManager.default.fileExists(atPath: folder.appendingPathComponent(".git").path) { _ = try git("init", "-q") }
         guard let now = try git("ls-remote", source, "refs/heads/updates").split(whereSeparator: \.isWhitespace).first.map(String.init), now != old else { return nil }
         if (try? git("rev-parse", "FETCH_HEAD").trimmingCharacters(in: .whitespacesAndNewlines)) != now {
@@ -111,8 +115,9 @@ final class Updater {
               let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
               info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier, info["CFBundleVersion"] as? String == String(version.build) else { throw CalendarProblem("What came wasn't the right app.") }
         // The same signature every time, so the Mac goes on trusting Orchid with your calendars and its own keychain items.
-        if (try? run("/usr/bin/security", ["find-certificate", "-c", "Orchid Signing"])) != nil {
-            try run("/usr/bin/codesign", ["--force", "--sign", "Orchid Signing", "--preserve-metadata=entitlements,identifier", app.path])
+        let names = (try? run("/usr/bin/security", ["find-identity", "-v", "-p", "codesigning"])) ?? ""
+        if let line = names.split(separator: "\n").first(where: { $0.contains("\"Apple Development:") }), let id = line.split(separator: " ").first(where: { $0.count == 40 }) {
+            try run("/usr/bin/codesign", ["--force", "--sign", String(id), "--preserve-metadata=entitlements,identifier", app.path])
         }
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
         let keep = folder.appendingPathComponent("previous.zip"), making = folder.appendingPathComponent("previous-new.zip")

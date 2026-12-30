@@ -52,6 +52,13 @@ final class OrchidUITests: XCTestCase {
         at(0.45, 0.88).press(forDuration: 0.1, thenDragTo: at(0.45, 0.95)); sleep(1)
         shot("5-new-event")
         app.typeText("Made by dragging"); sleep(1)
+        // A time typed by hand; the end keeps the event's length when the start moves.
+        let starts = app.textFields["Starts at"]
+        XCTAssertTrue(starts.exists)
+        starts.click(); app.typeKey("a", modifierFlags: .command); app.typeText("1115 pm"); app.typeKey(.return, modifierFlags: []); sleep(1); shot("5-typed-time")
+        XCTAssertEqual(starts.value as? String, "23:15")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Starts on'")).firstMatch.click(); sleep(1); shot("5-day-picker"); app.typeKey(.escape, modifierFlags: [])
+        app.textFields["Event title"].exists ? app.textFields["Event title"].click() : app.textViews.firstMatch.click()
         app.typeKey(.return, modifierFlags: []); sleep(1)
         let made = block("Made by dragging")
         let found = made.waitForExistence(timeout: 5)
@@ -152,6 +159,7 @@ final class OrchidUITests: XCTestCase {
 
         // Craft: a time in the title and a tick go there, and come back.
         XCTAssertTrue(app.staticTexts["Read chapter 4"].firstMatch.exists, "a Craft task's title without its link and time")
+        XCTAssertTrue(app.staticTexts["Run 5-10 min"].firstMatch.exists, "a range isn't a time")
         shot("14-craft")
         app.menuButtons["45m"].firstMatch.exists ? app.menuButtons["45m"].firstMatch.click() : app.popUpButtons["45m"].firstMatch.exists ? app.popUpButtons["45m"].firstMatch.click() : app.staticTexts["45m"].firstMatch.click()
         app.menuItems["30m"].firstMatch.click(); sleep(3)

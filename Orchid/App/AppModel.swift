@@ -515,7 +515,7 @@ final class AppModel {
         undoName = undos.isEmpty ? nil : "Undo"
         if case .keep(let t) = last {
             data.tasks.append(t)
-            if let id = t.craft { send(id, [.state("todo")]) }
+            if let id = t.craft { send(id, [.state(t.isDone ? "done" : "todo")]) }
             return
         }
         Task {
