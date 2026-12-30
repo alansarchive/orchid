@@ -21,6 +21,17 @@ final class Bench: NSObject {
         try? await Task.sleep(for: .seconds(DemoCalendarSource.isOn ? 3 : 12))
         let width = model.panelWidth
         print("BENCH reduce motion is \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? "on" : "off") here")
+        // `-many 75`: as many tasks as a full Craft has, over half of them in Miscellaneous. Open it with `-openedAreas misc`.
+        let some = UserDefaults.standard.integer(forKey: "many"), keys = model.data.areas.filter(\.task).map(\.key)
+        if some > 0 {
+            model.data.tasks += (0..<some).map { i in
+                var t = OrchidTask(title: String(repeating: "word \(i) ", count: 1 + i * 7 % 9), area: i % 5 < 3 ? "misc" : keys[i % keys.count], minutes: i % 3 * 15)
+                if i % 5 == 0 { t.day = model.today + i % 4 - 1 }
+                if i % 4 == 0 { t.due = model.today + i % 9 - 2 }
+                return t
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
         print("BENCH window \(Int(view.bounds.width)) wide, \(model.weekGrid?.shownBlocks ?? 0) blocks")
         let link = view.displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
@@ -156,6 +167,9 @@ final class Bench: NSObject {
         }
         await measure("swiping", 1) { i in
             Task { for _ in 0..<110 { model.weekGrid?.nudge(i % 2 == 0 ? 32 : -32); try? await Task.sleep(for: .milliseconds(8)) } }
+        }
+        await measure("swiping slowly", 1) { i in
+            Task { for _ in 0..<110 { model.weekGrid?.nudge(i % 2 == 0 ? 7 : -7); try? await Task.sleep(for: .milliseconds(8)) } }
         }
         model.weekGrid?.willResize(); model.dayGrid?.willResize()
         await measure("resize", 0.4) { i in

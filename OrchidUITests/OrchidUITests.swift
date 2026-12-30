@@ -23,18 +23,26 @@ final class OrchidUITests: XCTestCase {
     private func dots(_ name: String) {
         for n in ["Close", "Minimize", "Zoom"] { let b = app.windows.firstMatch.buttons["_XCUI:\(n)Window"]; print("FIELD \(name) \(n): \(b.exists ? "\(b.frame) \(b.isHittable)" : "none")") }
     }
-    /// The dots during a slow slide, a peek, and quick toggling with the pointer at the left edge.
+    /// Quick toggling with the pointer at the left edge, then hovering the edge again and again.
     func test1Dots() {
-        launch(tasks: false, ["-slow", "YES", "-film", "sidebar", "-wide", "1000"]); usleep(5_500_000)
-        for i in 0..<9 { shot(String(format: "dot-%02d", i)); usleep(500_000) }
-        launch(tasks: false, ["-wide", "1000"]); sleep(3); dots("at rest")
+        launch(tasks: false, ["-wide", "1000"]); sleep(3)
         let edge = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.5)), mid = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
-        for round in 0..<3 {
-            edge.hover()
-            for _ in 0..<(9 + round) { key("s", .command) }
-            shot("dot-quick-\(round)-a"); sleep(1); shot("dot-quick-\(round)-b"); dots("quick \(round), at the edge")
-            mid.hover(); sleep(1); shot("dot-quick-\(round)-c"); dots("quick \(round), pointer away")
+        for round in 0..<4 {
+            edge.hover(); usleep(300_000)
+            for _ in 0..<(round == 0 ? 9 : 10) { key("s", .command) }
+            sleep(1); shot("dot-quick-\(round)-b"); dots("quick \(round), at the edge")
+            mid.hover(); sleep(1); shot("dot-quick-\(round)-c")
         }
+        for i in 0..<8 { edge.hover(); usleep(i % 2 == 0 ? 900_000 : 350_000); shot("dot-hover-\(i)"); mid.hover(); usleep(i % 3 == 0 ? 150_000 : 700_000) }
+        sleep(1); shot("dot-z-rest")
+    }
+    func test5Line() {
+        for w in [240, 270, 300, 344, 420] { launch(tasks: true, ["-wide", "1000", "-panelWidth", "<real>\(w)</real>"]); sleep(3); shot("line-\(w)") }
+        launch(tasks: true, ["-wide", "725"]); sleep(3); shot("line-w725")
+        launch(tasks: true, ["-wide", "560"]); sleep(3); shot("line-w560")
+        // Details opened with the tasks put away, then closed slowly: no tasks on the way out.
+        launch(tasks: false, ["-wide", "1000", "-state", "details", "-slow", "YES"]); sleep(13); app.typeKey(.escape, modifierFlags: []); usleep(700_000); shot("out-alone"); sleep(1); shot("out-alone-2")
+        launch(tasks: true, ["-wide", "1000", "-state", "details", "-slow", "YES"]); sleep(13); key("s"); usleep(700_000); shot("out-both"); sleep(10); shot("out-both-rest")
     }
     func test2Pages() {
         for wide in [560, 725, 1000] {
