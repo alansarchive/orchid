@@ -68,12 +68,11 @@ final class OrionRunner {
         process.standardInput = input; process.standardOutput = output; process.standardError = errors
 
         let (lines, more) = AsyncStream.makeStream(of: Data.self)
-        var rest = Data()
+        let whole = Lines()
         output.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
             if d.isEmpty { h.readabilityHandler = nil; more.finish(); return }
-            rest.append(d)
-            while let end = rest.firstIndex(of: 10) { more.yield(Data(rest[rest.startIndex..<end])); rest = Data(rest[rest.index(after: end)...]) }
+            for l in whole.add(d) { more.yield(l) }
         }
         let said = Tail()
         errors.fileHandleForReading.readabilityHandler = { h in
@@ -84,6 +83,20 @@ final class OrionRunner {
         Task { [weak self] in
             for await l in lines { self?.read(l) }
             self?.finish(said.text)
+        }
+    }
+
+    /// Cuts what comes in into whole lines.
+    private final class Lines: @unchecked Sendable {
+        private var rest = Data()
+        private let lock = NSLock()
+        func add(_ d: Data) -> [Data] {
+            lock.withLock {
+                rest.append(d)
+                var out: [Data] = []
+                while let end = rest.firstIndex(of: 10) { out.append(Data(rest[rest.startIndex..<end])); rest = Data(rest[(end + 1)...]) }
+                return out
+            }
         }
     }
 
