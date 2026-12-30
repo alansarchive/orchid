@@ -16,7 +16,9 @@ final class Ahead {
     var looking: String?
     var question = 0
     /// The months instead of the areas, how wide a day is there, and a count that goes up to bring today back.
-    var months = false, zoom: CGFloat = 7, back = 0
+    var months = false
+    var zoom: CGFloat = 7
+    var back = 0
     @ObservationIgnored private(set) lazy var lanes: [Lane] = DemoCalendarSource.isOn ? Lane.demo : Store().load("months", or: [])
     func zoom(_ by: CGFloat) { zoom = min(24, max(2.5, zoom * by)) }
     @ObservationIgnored private var asked = Date.distantPast
