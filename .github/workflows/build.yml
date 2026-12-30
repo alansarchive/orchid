@@ -20,6 +20,6 @@ jobs:
           for n in 1 2; do for c in 1fcedb2 f3c2155 bfbaa92; do
             echo "LOAD $(uptime)"
             "/tmp/$c/build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta" -demo YES -bench YES > /tmp/b.txt 2>&1 & P=$!
-            for i in $(seq 170); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null
-            grep "BENCH.*missed" /tmp/b.txt | sed "s/BENCH/ROW $n $c/"; sleep 5
+            for i in $(seq 170); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null || true
+            grep "BENCH.*missed" /tmp/b.txt | sed "s/BENCH/ROW $n $c/" || true; sleep 5
           done; done
