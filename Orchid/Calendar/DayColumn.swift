@@ -236,7 +236,7 @@ final class DayColumn: FlippedView {
     override func accessibilityChildren() -> [Any]? {
         let ways = blocks.filter { live.contains($0.id) }
         if spoken.count != blocks.count + ways.count {
-            // Join lies on top of its event. macOS takes the first one that's under a point, so it comes first.
+            // Join comes before its event, since it lies on top of it.
             spoken = (ways.map { "Join \($0.title)" } + blocks.map { "\($0.title), \(Clock.range($0.start, $0.end))" }).map { name in
                 let e = NSAccessibilityElement()
                 e.setAccessibilityRole(.button); e.setAccessibilityLabel(name); e.setAccessibilityParent(self)
