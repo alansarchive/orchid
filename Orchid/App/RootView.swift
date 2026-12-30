@@ -52,6 +52,7 @@ struct Toolbar: View {
     private static let spans: DateIntervalFormatter = { let i = DateIntervalFormatter(); i.dateTemplate = "MMM d"; return i }()
 
     private var title: String {
+        let t0 = CACurrentMediaTime(); defer { Clocked.add("toolbar title redone", t0) }
         if model.view == .month { return Self.months.string(from: Day.date(model.month)) }
         if model.dayOpen { return Self.days.string(from: Day.date(model.selected)) }
         return Self.spans.string(from: Day.date(model.visible.lowerBound), to: Day.date(model.visible.upperBound))

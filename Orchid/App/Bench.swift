@@ -38,10 +38,11 @@ final class Bench: NSObject {
             }
             CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
             func check(_ name: String, _ seconds: Double, _ act: (Int) -> Void) async {
-                work = []
+                work = []; Clocked.all = [:]
                 await measure(name, seconds, act)
                 let s = work.sorted()
                 print(String(format: "BENCH   work: worst %.1f ms, over 8.3 ms %d, over 16.7 ms %d", s.last ?? 0, s.filter { $0 > 8.3 }.count, s.filter { $0 > 16.7 }.count))
+                Clocked.tell()
             }
             func swipe(_ speed: CGFloat) async {
                 await check("swipe at \(Int(speed)) points a second", 1.0) { i in
@@ -53,7 +54,7 @@ final class Bench: NSObject {
                     }
                 }
             }
-            for tasks in [false, true] {
+            for tasks in [false] {
                 if model.tasksShown != tasks { model.toggleTasks(); try? await Task.sleep(for: .seconds(1)) }
                 print("BENCH tasks \(tasks ? "open" : "closed")")
                 await swipe(900); await swipe(3500)
@@ -89,5 +90,22 @@ final class Bench: NSObject {
         model.weekGrid?.didResize(); model.dayGrid?.didResize()
         fflush(stdout)
         exit(0)
+    }
+}
+
+/// For the check: opens in a given state and size, and plays one slow slide, so pictures can be taken along the way.
+@MainActor enum Film {
+    static func run(_ model: AppModel) async {
+        let d = UserDefaults.standard
+        guard let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) else { return }
+        if d.double(forKey: "wide") > 0 { w.setFrame(NSRect(x: 0, y: w.frame.minY, width: d.double(forKey: "wide"), height: 620), display: true) }
+        try? await Task.sleep(for: .seconds(1))
+        model.weekGrid?.scroll(to: 780)
+        if d.string(forKey: "state") == "details" { if let b = model.real(Day.today).first(where: { $0.event != nil }) { model.open(b) } }
+        if d.string(forKey: "state") == "day" { model.openDay(Day.today) }
+        if d.string(forKey: "state") == "month" { model.show(.month) }
+        guard let f = d.string(forKey: "film") else { return }
+        try? await Task.sleep(for: .seconds(6))
+        if f == "tasks" { model.toggleTasks() } else { model.toggleSidebar() }
     }
 }

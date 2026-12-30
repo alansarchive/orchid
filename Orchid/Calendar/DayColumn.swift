@@ -78,6 +78,7 @@ final class DayColumn: FlippedView {
     }
 
     override func draw(_ dirty: NSRect) {
+        let t0 = CACurrentMediaTime(); defer { Clocked.add("draw a day", t0) }
         let w = bounds.width
         drawnWidth = w
         // Only a sliver near the right edge stretches, so words and corners keep their shape.
@@ -535,4 +536,11 @@ final class DragGhost: FlippedView {
         if !one { text.append(NSAttributedString(string: "\n" + time, attributes: [.font: Theme.font(11), .foregroundColor: Theme.darkInk, .paragraphStyle: style])) }
         text.draw(with: r.insetBy(dx: 7, dy: one ? max(0, (r.height - 16) / 2) : 3), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
+}
+
+/// For the check: where the time goes.
+enum Clocked {
+    nonisolated(unsafe) static var all: [String: (n: Int, ms: Double, worst: Double)] = [:]
+    static func add(_ k: String, _ t0: CFTimeInterval) { let m = (CACurrentMediaTime() - t0) * 1000; var v = all[k] ?? (0, 0, 0); v.n += 1; v.ms += m; v.worst = max(v.worst, m); all[k] = v }
+    static func tell() { for (k, v) in all.sorted(by: { $0.value.ms > $1.value.ms }) { print(String(format: "BENCH     %@: %d times, %.0f ms in all, worst %.1f", k, v.n, v.ms, v.worst)) }; all = [:] }
 }

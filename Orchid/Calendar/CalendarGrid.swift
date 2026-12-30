@@ -220,6 +220,7 @@ final class CalendarGrid: NSView {
     private static let weekday: DateFormatter = { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEE"); return f }()
 
     private func make(_ i: Int) {
+        let t0 = CACurrentMediaTime(); defer { Clocked.add("make a day", t0) }
         let c = DayColumn(day: i)
         fill(c)
         doc.addSubview(c, positioned: .below, relativeTo: nowLine)
@@ -277,6 +278,7 @@ final class CalendarGrid: NSView {
 
     /// Makes sure the days in view exist, and moves the hour column and day pills along with them.
     private func refresh() {
+        let t0 = CACurrentMediaTime(); defer { Clocked.add("refresh (all of it)", t0) }
         let x = offset.x, first = Int((x / colW).rounded(.down)), last = Int(((x + area) / colW).rounded(.up))
         let live = max(0, first - 2)...min(Day.count - 1, last + 2)
         if slide == nil { for i in Array(columns.keys) where !live.contains(i) { columns.removeValue(forKey: i)?.removeFromSuperview() } }
@@ -327,6 +329,7 @@ final class CalendarGrid: NSView {
     // MARK: Day pills
 
     private func layoutHeaders(first: Int, last: Int) {
+        let t0 = CACurrentMediaTime(); defer { Clocked.add("day pills", t0) }
         // Two more on each side, so none has to be made in the middle of a swipe.
         let live = max(0, first - 2)...min(Day.count - 1, last + 2)
         var restless = false
