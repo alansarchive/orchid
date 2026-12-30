@@ -58,7 +58,8 @@ extension OrchidData {
                      RoutineBlock(days: [0, 1, 2, 3, 4, 5, 6], start: 720, end: 750, area: "routine", title: "Lunch", note: "", open: false)]
         d.sleep = Array(repeating: SleepTimes(wake: 510, bed: 1470), count: 7)
         d.tasks = [OrchidTask(title: "Write the project outline", area: "work", minutes: 60, day: t, start: 960), OrchidTask(title: "Email the registrar", area: "school", minutes: 15, day: t),
-                   OrchidTask(title: "Read chapter 4 and take notes for the seminar", area: "school", minutes: 90, day: t + 1, due: t + 2), OrchidTask(title: "Book flights", area: "personal", due: t - 1)]
+                   OrchidTask(title: "Read chapter 4 and take notes for the seminar", area: "school", minutes: 90, day: t + 1, due: t + 2), OrchidTask(title: "Book flights", area: "personal", due: t - 1),
+                   OrchidTask(title: "Send the budget to the team", area: "work", minutes: 30, day: t - 1, doneAt: Day.moment(t - 1, 900))]
         return d
     }
 }

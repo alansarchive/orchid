@@ -133,6 +133,23 @@ final class OrchidUITests: XCTestCase {
         at(0.4, 0.5).hover(); sleep(1); shot("28-sidebar-gone")
     }
 
+    func test8Back() {
+        app.typeKey("1", modifierFlags: []); sleep(1); shot("40-back")
+        let title = app.staticTexts["back-title"]
+        XCTAssertTrue(title.exists)
+        let now = title.value as? String ?? title.label
+        app.typeKey("[", modifierFlags: []); sleep(1); shot("41-back-last-week")
+        XCTAssertNotEqual(title.value as? String ?? title.label, now)
+        app.typeKey("]", modifierFlags: []); app.typeKey("]", modifierFlags: []); sleep(1)
+        XCTAssertEqual(title.value as? String ?? title.label, now, "Back must not go past this week")
+        app.typeKey("m", modifierFlags: []); sleep(1); shot("42-back-month")
+        app.typeKey("s", modifierFlags: .command); sleep(1); shot("43-back-no-sidebar")
+        // A corner pull makes the window small.
+        at(0.999, 0.999).press(forDuration: 0.1, thenDragTo: at(0.55, 0.9)); sleep(1); shot("44-back-narrow")
+        app.typeKey(.escape, modifierFlags: []); sleep(1); shot("45-back-to-now")
+        XCTAssertFalse(title.exists)
+    }
+
     /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.
     func test4Google() {
         launch(["-fakeGoogle", "YES", "-defaultCalendar", "google|me@example.com|me@example.com"])

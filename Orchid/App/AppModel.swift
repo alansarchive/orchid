@@ -3,11 +3,14 @@ import AppKit
 import Observation
 
 enum MainView { case week, month }
+/// The pages in the sidebar: where you've been, and now.
+enum Place { case back, now }
 enum TaskFilter: String, CaseIterable { case all = "All", today = "Today", past = "Past", untimed = "No time" }
 
 @MainActor @Observable
 final class AppModel {
     // What's on screen
+    var place: Place = .now
     var view: MainView = .week
     var dayOpen = false
     var selected = Day.today
@@ -34,6 +37,8 @@ final class AppModel {
 
     // Data
     var data: OrchidData { didSet { if !DemoCalendarSource.isOn { store.save(data) }; revision += 1 } }
+    /// What you did, for Back.
+    var log: LogData { didSet { if !DemoCalendarSource.isOn, log != oldValue { store.save(log, "log") } } }
     var access: CalendarAccess = .waiting
     var calendars: [CalendarInfo] = []
     var hidden: Set<String> { didSet { UserDefaults.standard.set(Array(hidden), forKey: "hiddenCalendars"); revision += 1 } }
@@ -74,6 +79,7 @@ final class AppModel {
         hidden = Set(d.stringArray(forKey: "hiddenCalendars") ?? [])
         defaultCalendar = d.string(forKey: "defaultCalendar")
         data = DemoCalendarSource.isOn ? .demo : store.load()
+        log = DemoCalendarSource.isOn ? .demo : store.load("log", or: LogData())
         problem = store.problem
     }
 
@@ -276,6 +282,7 @@ final class AppModel {
         edit(&now)
         guard now != was else { return }
         data.tasks[i] = now
+        noteMoves()
         send(now, was: was)
         if detail?.task?.id == id {
             detail = real(data.tasks[i].day ?? -1).first { $0.id == id.uuidString }
@@ -329,6 +336,7 @@ final class AppModel {
         let all = data.tasks.filter { $0.craft == nil } + new
         guard all != data.tasks else { return }
         data.tasks = all
+        noteMoves()
         if let id = detail?.task?.id { detail = all.first { $0.id == id }.flatMap { t in real(t.day ?? -1).first { $0.id == t.id.uuidString } } }
     }
     private func send(_ now: OrchidTask, was: OrchidTask) {
@@ -555,13 +563,36 @@ final class AppModel {
 
     // MARK: Moving around
 
+    // Back: this week or month, and the ones before it.
+    var backMonth = false
+    var backOff = 0
+    func openBack() { finishEditing(); place = .back }
+    func moveBack(_ by: Int) {
+        let to = backOff + by
+        guard to <= 0, to >= backOff || (Back.range(backOff, month: backMonth, today: today).lowerBound > (log.first ?? today)) else { return }
+        backOff = to
+    }
+
+    /// Remembers when a task's day is pushed to a later one, for Back.
+    private func noteMoves() {
+        var moves = log.moves
+        for t in data.tasks where !t.isDone {
+            guard let day = t.day else { continue }
+            var m = moves[t.key] ?? LogData.Moves(day: day, count: 0, log: [])
+            if day > m.day { m.count += 1; m.log = Array((m.log + [.init(from: m.day, to: day, on: today)]).suffix(20)) }
+            m.day = day
+            moves[t.key] = m
+        }
+        if moves != log.moves { log.moves = moves }
+    }
+
     func openDay(_ day: Int? = nil) {
         if let day { selected = day }
         finishEditing(); view = .week; dayOpen = true
     }
     func closeDay() { finishEditing(); dayOpen = false }
     func goToday() {
-        selected = today; month = today
+        place = .now; selected = today; month = today
         if view == .week { if dayOpen { closeDay() }; grid?.goNow(animated: true) } else { show(.week); grid?.goNow(animated: false) }
     }
     /// From a day in the month to its week.
@@ -573,7 +604,7 @@ final class AppModel {
         } else { grid?.page(by) }
     }
     func show(_ v: MainView) {
-        dayOpen = false
+        place = .now; dayOpen = false
         finishEditing()
         if v == .month { month = selected }
         view = v
@@ -613,6 +644,13 @@ final class AppModel {
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if presenting { return PresentKeys.handle?(event) ?? false }
         switch event.keyCode {
+        case 53 where place == .back && !helpShown: place = .now; return true
+        case 123 where place == .back: moveBack(-1); return true
+        case 124 where place == .back: moveBack(1); return true
+        case 125, 126, 51, 117, 36: if place == .back { return false }
+        default: break
+        }
+        switch event.keyCode {
         case 53: // Esc
             if helpShown { helpShown = false } else if draft != nil || detail != nil { closePanel() } else if dayOpen { closeDay() } else if view == .month { show(.week) } else { return false }
             return true
@@ -626,7 +664,19 @@ final class AppModel {
         case 36: grid?.showHovered(); return true
         default: break
         }
+        if place == .back {
+            switch key {
+            case "[": moveBack(-1); return true
+            case "]": moveBack(1); return true
+            case "w": backMonth = false; backOff = 0; return true
+            case "m": backMonth = true; backOff = 0; return true
+            case "1", "2", "t", "r", "?": break
+            default: return false
+            }
+        }
         switch key {
+        case "1": openBack()
+        case "2": place = .now
         case " ":
             if event.isARepeat { return true }
             if view == .week, let p = grid?.pointOnNowLine() { present(from: p) }

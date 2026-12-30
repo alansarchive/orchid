@@ -86,6 +86,8 @@ struct OrchidTask: Codable, Identifiable, Hashable {
     /// The task's id in Craft, when that's where it lives.
     var craft: String?
     var isDone: Bool { doneAt != nil }
+    /// What its times and moves are kept under.
+    var key: String { (craft ?? id.uuidString).lowercased() }
 }
 
 struct CalendarInfo: Identifiable, Hashable, Codable {
