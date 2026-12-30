@@ -153,7 +153,11 @@ final class CalendarGrid: NSView {
             // Days about to come into view are made now, not halfway through.
             let first = max(0, Int(s.day.rounded(.down)))
             for i in first...min(Day.count - 1, first + s.days) where columns[i] == nil { make(i) }
-            for i in columns.keys where i >= first && i <= first + s.days { columns[i]?.draw(at: s.w.to) }
+            for i in columns.keys where i >= first && i <= first + s.days { columns[i]?.repaint(at: s.w.to) }
+        } else if let s = slide {
+            // Painted at the width they'll end up with, and shown the moment they get there.
+            let first = max(0, Int(s.day.rounded(.down)))
+            for i in first...min(Day.count - 1, first + s.days) { columns[i]?.repaint(at: s.w.to, hold: true) }
         }
     }
     func didSlide() {
@@ -177,14 +181,7 @@ final class CalendarGrid: NSView {
         } else { needsLayout = true; layoutSubtreeIfNeeded(); sharpen() }
     }
 
-    private func sharpen() { for c in columns.values where c.drawnWidth != c.bounds.width && c.visibleRect.width > 0 { c.needsDisplay = true } }
-    /// Draws the columns at the narrower width they're heading for, so they only ever stretch and never squeeze.
-    private func presharpen(_ w: CGFloat) {
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        for c in columns.values where c.visibleRect.width > 0 { c.draw(at: w) }
-        CATransaction.commit()
-    }
-
+    private func sharpen() { for c in columns.values where c.wantedWidth != c.bounds.width && c.visibleRect.width > 0 { c.repaint() } }
     /// The first day to show so `day` is in view: a full week starts the day before.
     private func lead(_ day: Int) -> Int { max(0, shownDays == 7 ? day - 1 : day) }
 
@@ -195,8 +192,6 @@ final class CalendarGrid: NSView {
         return lead(day)
     }
 
-    /// One day a frame is drawn again while the panel's edge is dragged, so none of them is late.
-    private var redrew = false
     private func setWidth(_ w: CGFloat, x: CGFloat, y: CGFloat) {
         let changed = w != colW
         colW = w
@@ -204,7 +199,6 @@ final class CalendarGrid: NSView {
         CATransaction.setDisableActions(true)
         if changed { doc.setFrameSize(NSSize(width: w * CGFloat(Day.count), height: GridMetrics.height)) }
         move(to: NSPoint(x: x, y: y))
-        redrew = false
         if changed { for (i, c) in columns { place(c, i) } }
         refresh()
         CATransaction.commit()
@@ -219,22 +213,25 @@ final class CalendarGrid: NSView {
 
     private static let weekday: DateFormatter = { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEE"); return f }()
 
+    /// Days and pills that went out of view, to be used again.
+    private var spares: [DayColumn] = [], sparePills: [DayHeader] = []
     private func make(_ i: Int) {
-        let t0 = CACurrentMediaTime(); defer { Clocked.add("make a day", t0) }
-        let c = DayColumn(day: i)
-        fill(c)
-        doc.addSubview(c, positioned: .below, relativeTo: nowLine)
+        let c = spares.popLast() ?? DayColumn(day: i)
+        if c.day != i { c.become(i) }
+        c.isHidden = false
+        if c.superview == nil { doc.addSubview(c, positioned: .below, relativeTo: nowLine) }
         columns[i] = c
-        place(c, i)
+        c.frame = NSRect(x: CGFloat(i) * colW, y: 0, width: colW, height: GridMetrics.height)
+        fill(c)
     }
 
     private func place(_ column: DayColumn, _ index: Int) {
         let frame = NSRect(x: CGFloat(index) * colW, y: 0, width: colW, height: GridMetrics.height)
         if column.frame != frame {
             column.frame = frame
-            if !moving, column.drawnWidth != colW { column.needsDisplay = true }
+            if !moving, column.wantedWidth != colW { column.repaint() }
             // Dragged much narrower than it was drawn, so it's drawn again before it looks squeezed.
-            else if resizing, !redrew, column.drawnWidth > colW * 1.08, column.visibleRect.width > 0 { column.needsDisplay = true; redrew = true }
+            else if resizing, column.wantedWidth > colW * 1.08, column.visibleRect.width > 0 { column.repaint() }
         }
     }
 
@@ -278,13 +275,12 @@ final class CalendarGrid: NSView {
 
     /// Makes sure the days in view exist, and moves the hour column and day pills along with them.
     private func refresh() {
-        let t0 = CACurrentMediaTime(); defer { Clocked.add("refresh (all of it)", t0) }
         let x = offset.x, first = Int((x / colW).rounded(.down)), last = Int(((x + area) / colW).rounded(.up))
-        let live = max(0, first - 2)...min(Day.count - 1, last + 2)
-        if slide == nil { for i in Array(columns.keys) where !live.contains(i) { columns.removeValue(forKey: i)?.removeFromSuperview() } }
+        let near = isDay ? 1 : 4, live = max(0, first - near)...min(Day.count - 1, last + near)
+        if slide == nil { for i in Array(columns.keys) where !live.contains(i) { if let c = columns.removeValue(forKey: i) { c.isHidden = true; c.wipe(); spares.append(c) } } }
         for i in live where columns[i] == nil { make(i) }
         // Days just off screen are left as they were after a change of width, and drawn again as they come near.
-        if !moving, link == nil { for i in (first - 1)...(last + 1) { if let c = columns[i], c.drawnWidth != colW { c.needsDisplay = true } } }
+        if !moving, link == nil { for i in (first - 1)...(last + 1) { if let c = columns[i], c.wantedWidth != colW { c.repaint() } } }
         axis.setFrameOrigin(NSPoint(x: 0, y: -offset.y))
         moveNow()
         layoutHeaders(first: first, last: last)
@@ -303,7 +299,7 @@ final class CalendarGrid: NSView {
 
     private func fill(_ c: DayColumn) {
         let before = c.look
-        defer { if c.look != before || c.drawnWidth == 0 { c.needsDisplay = true } }
+        defer { if c.look != before || c.wantedWidth == 0 { c.repaint() } }
         c.today = c.day == model.today
         c.past = c.day < model.today
         c.picked = !isDay && c.day == selected
@@ -319,9 +315,9 @@ final class CalendarGrid: NSView {
         self.revision = revision; self.selected = selected; self.toolbarWidth = toolbarWidth
         if dataChanged {
             columns.values.forEach(fill)
-            for (i, h) in headers where h.allDay != model.allDay(i) { h.removeFromSuperview(); headers[i] = nil }
+            for (i, h) in headers where h.allDay != model.allDay(i) { h.isHidden = true; sparePills.append(h); headers[i] = nil }
         } else if picked {
-            for i in [old, selected] { if let c = columns[i] { c.picked = !isDay && i == selected; c.needsDisplay = true } }
+            for i in [old, selected] { if let c = columns[i] { c.picked = !isDay && i == selected; c.repaint() } }
         }
         if ready, colW > 0 { refresh() }
     }
@@ -329,16 +325,15 @@ final class CalendarGrid: NSView {
     // MARK: Day pills
 
     private func layoutHeaders(first: Int, last: Int) {
-        let t0 = CACurrentMediaTime(); defer { Clocked.add("day pills", t0) }
         // Two more on each side, so none has to be made in the middle of a swipe.
         let live = max(0, first - 2)...min(Day.count - 1, last + 2)
         var restless = false
-        for i in Array(headers.keys) where !live.contains(i) { headers.removeValue(forKey: i)?.removeFromSuperview() }
+        for i in Array(headers.keys) where !live.contains(i) { if let h = headers.removeValue(forKey: i) { h.isHidden = true; sparePills.append(h) } }
         for i in live {
             let pill: DayHeader
             if let h = headers[i] { pill = h } else {
-                pill = DayHeader(day: i, allDay: model.allDay(i))
-                headerBox.addSubview(pill)
+                if let h = sparePills.popLast() { h.become(i, allDay: model.allDay(i)); h.isHidden = false; pill = h }
+                else { pill = DayHeader(day: i, allDay: model.allDay(i)); headerBox.addSubview(pill) }
                 headers[i] = pill
             }
             pill.set(today: i == model.today, picked: !isDay && i == selected, big: isDay)
@@ -522,8 +517,6 @@ final class CalendarGrid: NSView {
     }
 
     // MARK: Moving
-
-    /// For the check: a swipe's worth of movement, the way the scroll view moves on a real one.
     func swipe(by dx: CGFloat) { scroll.contentView.scroll(to: NSPoint(x: offset.x + dx, y: offset.y)); scroll.reflectScrolledClipView(scroll.contentView) }
     func swipeStart() { swipeBegan() }
     func swipeEnd() { settled() }
@@ -568,7 +561,7 @@ final class CalendarGrid: NSView {
         if link != nil { finishAnimation() }
         move(to: NSPoint(x: CGFloat(day) * colW, y: y)); refresh()
         columns.values.forEach(fill)
-        columns[day]?.displayIfNeeded()
+        columns[day]?.paintNow()
         layoutSubtreeIfNeeded()
     }
     /// The week behind it, with the day in view for the card to go back to.
@@ -586,6 +579,9 @@ final class CalendarGrid: NSView {
         if let pill = headers[day] { return (GridMetrics.axis + pill.frame.minX, pill.frame.width) }
         return (GridMetrics.axis + CGFloat(day) * colW - offset.x, colW)
     }
+    /// As if two fingers had moved this far, for measuring.
+    func nudge(_ dx: CGFloat) { scroll.contentView.setBoundsOrigin(NSPoint(x: offset.x + dx, y: offset.y)) }
+    var shownBlocks: Int { columns.values.reduce(0) { $0 + $1.blocks.count } }
     func scroll(to minute: Int) { glide(to: NSPoint(x: offset.x, y: GridMetrics.y(minute) - 150), length: 0.3) }
 
     private func glide(to p: NSPoint, length: CFTimeInterval = 0.26) { animate(width: colW, x: p.x, y: p.y, length: length) }
@@ -632,11 +628,11 @@ final class HeaderBox: FlippedView {
     weak var grid: CalendarGrid?
     override func hitTest(_ point: NSPoint) -> NSView? {
         let p = convert(point, from: superview)
-        return subviews.contains { $0.frame.contains(p) } ? self : nil
+        return subviews.contains { !$0.isHidden && $0.frame.contains(p) } ? self : nil
     }
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        if let pill = subviews.compactMap({ $0 as? DayHeader }).first(where: { $0.frame.contains(p) }) { grid?.headerClicked(pill.day) }
+        if let pill = subviews.compactMap({ $0 as? DayHeader }).first(where: { !$0.isHidden && $0.frame.contains(p) }) { grid?.headerClicked(pill.day) }
     }
     override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
 }

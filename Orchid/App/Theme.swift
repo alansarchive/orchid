@@ -22,8 +22,10 @@ enum Theme {
 
     // Looking a font up is slow, and every block on the calendar needs one.
     private static var fonts: [String: NSFont] = [:]
+    private static let lock = NSLock()
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
         let key = "\(size) \(weight.rawValue)"
+        lock.lock(); defer { lock.unlock() }
         if let font = fonts[key] { return font }
         let font = findFont(size, weight)
         fonts[key] = font

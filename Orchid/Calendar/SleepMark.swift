@@ -6,9 +6,9 @@ final class SleepMark: NSView {
     private let bird = CALayer(), zz = CATextLayer(), yawn = CAShapeLayer(), glow = CAShapeLayer()
     var awake = false { didSet { if awake != oldValue { act() } } }
 
-    static func color(_ wake: Bool) -> NSColor { NSColor(hex: wake ? "#ff5a36" : "#5ef2a6") }
+    nonisolated static func color(_ wake: Bool) -> NSColor { NSColor(hex: wake ? "#ff5a36" : "#5ef2a6") }
     /// Six soft waves across the day.
-    static func wave(width w: CGFloat, y: CGFloat, up: CGFloat) -> CGPath {
+    nonisolated static func wave(width w: CGFloat, y: CGFloat, up: CGFloat) -> CGPath {
         let p = CGMutablePath(), step = w / 12
         p.move(to: CGPoint(x: 0, y: y))
         for i in 0..<12 { p.addQuadCurve(to: CGPoint(x: step * CGFloat(i + 1), y: y), control: CGPoint(x: step * (CGFloat(i) + 0.5), y: y + (i % 2 == 0 ? 6 : -6) * up)) }

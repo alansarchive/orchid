@@ -1,48 +1,38 @@
 import AppKit
 
-/// One day, drawn into a single layer.
-final class DayColumn: FlippedView {
-    let day: Int
+/// One day, painted into a single layer.
+final class DayColumn: PictureView {
+    private(set) var day: Int
     var blocks: [Block] = [] { didSet { spoken = [] } }
     var today = false
     var past = false
     var picked = false
     var big = false
     var sleep: SleepTimes? { didSet { if sleep != oldValue { placeMarks() } } }
-    var hover: String? { didSet { if hover != oldValue { needsDisplay = true } } }
+    var hover: String? { didSet { if hover != oldValue { repaint() } } }
 
     /// The block being dragged, drawn faintly where it was.
-    var lifted: String? { didSet { if lifted != oldValue { needsDisplay = true } } }
+    var lifted: String? { didSet { if lifted != oldValue { repaint() } } }
 
     init(day: Int) {
         self.day = day
         super.init(frame: .zero)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+    /// The same column for another day, which is quicker than a new one.
+    func become(_ day: Int) {
+        wipe()
+        self.day = day; hover = nil; lifted = nil; blocks = []; stir(nil)
+    }
+    override func painter() -> (CGSize) -> Void {
+        let p = DayPicture(look: look, hover: hover, lifted: lifted)
+        return { p.paint($0) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// The width this was last drawn at. In between, the picture is stretched.
-    private(set) var drawnWidth: CGFloat = 0
     struct Look: Equatable { var blocks: [Block], today, past, picked, big: Bool, sleep: SleepTimes? }
     var look: Look { Look(blocks: blocks, today: today, past: past, picked: picked, big: big, sleep: sleep) }
 
-    /// Draws as if this wide, and keeps the size it has.
-    func draw(at w: CGFloat) {
-        let was = frame.size
-        setFrameSize(NSSize(width: w, height: was.height))
-        needsDisplay = true; displayIfNeeded()
-        setFrameSize(was)
-    }
-
-    func rect(_ b: Block) -> NSRect {
-        let top = GridMetrics.y(b.start), h = max(19, GridMetrics.y(min(b.end, GridMetrics.end)) - top - 2)
-        let w = bounds.width
-        if b.isRoutine { return NSRect(x: 3, y: top, width: b.shared ? w * 0.5 - 5 : w - 7, height: h) }
-        let left = b.shared ? w * 0.5 + 1 : 3, room = b.shared ? w * 0.5 - 5 : w - 7
-        let each = room / CGFloat(b.columns)
-        return NSRect(x: left + each * CGFloat(b.column), y: top, width: max(8, each - (b.columns > 1 ? 2 : 0)), height: h)
-    }
+    func rect(_ b: Block) -> NSRect { DayPicture.rect(b, bounds.width) }
     func block(at p: NSPoint) -> Block? { blocks.last { rect($0).contains(p) } }
     func tick(at p: NSPoint, in b: Block) -> Bool {
         let r = rect(b)
@@ -77,15 +67,45 @@ final class DayColumn: FlippedView {
         return spoken
     }
 
-    override func draw(_ dirty: NSRect) {
-        let t0 = CACurrentMediaTime(); defer { Clocked.add("draw a day", t0) }
-        let w = bounds.width
-        drawnWidth = w
-        // Only a sliver near the right edge stretches, so words and corners keep their shape.
-        if w > 60 { layer?.contentsCenter = CGRect(x: (w - 41) / w, y: 0, width: 2 / w, height: 1) }
-        if today { Theme.sky.withAlphaComponent(0.06).setFill(); bounds.fill() }
-        else if past { NSColor.black.withAlphaComponent(0.12).setFill(); bounds.fill() }
-        if picked {
+    // The rooster and owl live in small views of their own, over the drawing, so they can move.
+    private var marks: [SleepMark] = []
+    private func placeMarks() {
+        marks.forEach { $0.removeFromSuperview() }
+        marks = []
+        guard let sleep else { return }
+        for (minute, wake) in [(sleep.wake, true), (sleep.bed, false)] {
+            let m = SleepMark(wake: wake)
+            m.frame = NSRect(x: 0, y: GridMetrics.y(minute) - 44, width: bounds.width, height: 60)
+            addSubview(m); marks.append(m)
+        }
+    }
+    override func setFrameSize(_ s: NSSize) {
+        super.setFrameSize(s)
+        for m in marks { m.setFrameSize(NSSize(width: s.width, height: 60)) }
+    }
+    /// Wakes the rooster or the owl if the mouse is on it or its line.
+    func stir(_ p: NSPoint?) {
+        for m in marks { m.awake = p.map { m.isUnder($0) } ?? false }
+    }
+}
+
+/// What a day looks like, painted from a copy of everything it needs.
+struct DayPicture {
+    let look: DayColumn.Look, hover: String?, lifted: String?
+
+    static func rect(_ b: Block, _ w: CGFloat) -> NSRect {
+        let top = GridMetrics.y(b.start), h = max(19, GridMetrics.y(min(b.end, GridMetrics.end)) - top - 2)
+        if b.isRoutine { return NSRect(x: 3, y: top, width: b.shared ? w * 0.5 - 5 : w - 7, height: h) }
+        let left = b.shared ? w * 0.5 + 1 : 3, room = b.shared ? w * 0.5 - 5 : w - 7
+        let each = room / CGFloat(b.columns)
+        return NSRect(x: left + each * CGFloat(b.column), y: top, width: max(8, each - (b.columns > 1 ? 2 : 0)), height: h)
+    }
+
+    func paint(_ size: CGSize) {
+        let w = size.width, bounds = NSRect(origin: .zero, size: size)
+        if look.today { Theme.sky.withAlphaComponent(0.06).setFill(); bounds.fill() }
+        else if look.past { NSColor.black.withAlphaComponent(0.12).setFill(); bounds.fill() }
+        if look.picked {
             Theme.sky.withAlphaComponent(0.07).setFill(); bounds.fill()
         }
 
@@ -94,21 +114,22 @@ final class DayColumn: FlippedView {
         for m in stride(from: GridMetrics.start, through: GridMetrics.end, by: 60) {
             NSRect(x: 0, y: GridMetrics.y(m), width: w, height: 1).fill()
         }
-        for b in blocks {
+        for b in look.blocks {
             NSGraphicsContext.saveGraphicsState()
             if b.id == lifted { NSGraphicsContext.current?.cgContext.setAlpha(0.35) }
-            draw(b)
+            draw(b, w)
             NSGraphicsContext.restoreGraphicsState()
         }
-        if picked {
+        if look.picked {
             Theme.sky.withAlphaComponent(0.45).setFill()
             for x in [0, w - 1] { NSRect(x: x, y: 0, width: 1, height: bounds.height).fill() }
         }
-        if let sleep { drawSleep(sleep.wake, wake: true); drawSleep(sleep.bed, wake: false) }
+        if let sleep = look.sleep { drawSleep(sleep.wake, wake: true, w); drawSleep(sleep.bed, wake: false, w) }
     }
 
-    private func draw(_ b: Block) {
-        let r = rect(b), color = NSColor(hex: b.color)
+    private var big: Bool { look.big }
+    private func draw(_ b: Block, _ w: CGFloat) {
+        let r = Self.rect(b, w), color = NSColor(hex: b.color)
         guard r.width > 2 else { return }
         let shape = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
         var ink = Theme.darkInk, inset: CGFloat = big ? 10 : 6, alpha: CGFloat = 1
@@ -189,29 +210,8 @@ final class DayColumn: FlippedView {
         NSColor.white.setStroke(); check.stroke()
     }
 
-    // The rooster and owl live in small views of their own, over the drawing, so they can move.
-    private var marks: [SleepMark] = []
-    private func placeMarks() {
-        marks.forEach { $0.removeFromSuperview() }
-        marks = []
-        guard let sleep else { return }
-        for (minute, wake) in [(sleep.wake, true), (sleep.bed, false)] {
-            let m = SleepMark(wake: wake)
-            m.frame = NSRect(x: 0, y: GridMetrics.y(minute) - 44, width: bounds.width, height: 60)
-            addSubview(m); marks.append(m)
-        }
-    }
-    override func setFrameSize(_ s: NSSize) {
-        super.setFrameSize(s)
-        for m in marks { m.setFrameSize(NSSize(width: s.width, height: 60)) }
-    }
-    /// Wakes the rooster or the owl if the mouse is on it or its line.
-    func stir(_ p: NSPoint?) {
-        for m in marks { m.awake = p.map { m.isUnder($0) } ?? false }
-    }
-
-    private func drawSleep(_ minute: Int, wake: Bool) {
-        let y = GridMetrics.y(minute), color = SleepMark.color(wake), w = bounds.width
+    private func drawSleep(_ minute: Int, wake: Bool, _ w: CGFloat) {
+        let y = GridMetrics.y(minute), color = SleepMark.color(wake)
         NSGraphicsContext.saveGraphicsState()
         let glow = NSShadow(); glow.shadowColor = color.withAlphaComponent(0.7); glow.shadowBlurRadius = 5; glow.shadowOffset = .zero; glow.set()
         let wave = NSBezierPath(cgPath: SleepMark.wave(width: w, y: y, up: -1))
@@ -402,12 +402,12 @@ final class NowLine: FlippedView {
 
 /// A day's name and all-day events, on real Liquid Glass.
 final class DayHeader: NSView {
-    let day: Int
+    private(set) var day: Int
     private let glass = NSGlassEffectView()
     private let content: DayHeaderText
     private let rim = CALayer()
     private var target = NSRect.zero
-    let allDay: [CalendarEvent]
+    private(set) var allDay: [CalendarEvent]
     /// How far down it is, on its way to `goal`.
     private(set) var lift: CGFloat = 0
     private var goal: CGFloat?
@@ -432,6 +432,12 @@ final class DayHeader: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The same pill for another day, because new glass is slow to make.
+    func become(_ day: Int, allDay: [CalendarEvent]) {
+        self.day = day; self.allDay = allDay; goal = nil; lift = 0; speed = 0
+        content.become(day, allDay: allDay)
+        toolTip = allDay.map(\.title).joined(separator: "\n")
+    }
     func set(today: Bool, picked: Bool, big: Bool) {
         content.set(today: today, picked: picked, big: big)
         rim.borderColor = Theme.sky.withAlphaComponent(picked ? 0.6 : 0.22).cgColor
@@ -460,12 +466,13 @@ final class DayHeader: NSView {
 }
 
 final class DayHeaderText: FlippedView {
-    private let day: Int
-    private let allDay: [CalendarEvent]
+    private var day: Int
+    private var allDay: [CalendarEvent]
     private var today = false, picked = false, big = false
     init(day: Int, allDay: [CalendarEvent]) { self.day = day; self.allDay = allDay; super.init(frame: .zero) }
     required init?(coder: NSCoder) { fatalError() }
 
+    func become(_ day: Int, allDay: [CalendarEvent]) { self.day = day; self.allDay = allDay; measured = nil; needsDisplay = true }
     func set(today: Bool, picked: Bool, big: Bool) {
         guard today != self.today || picked != self.picked || big != self.big else { return }
         self.today = today; self.picked = picked; self.big = big; measured = nil; needsDisplay = true
@@ -536,11 +543,4 @@ final class DragGhost: FlippedView {
         if !one { text.append(NSAttributedString(string: "\n" + time, attributes: [.font: Theme.font(11), .foregroundColor: Theme.darkInk, .paragraphStyle: style])) }
         text.draw(with: r.insetBy(dx: 7, dy: one ? max(0, (r.height - 16) / 2) : 3), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
-}
-
-/// For the check: where the time goes.
-enum Clocked {
-    nonisolated(unsafe) static var all: [String: (n: Int, ms: Double, worst: Double)] = [:]
-    static func add(_ k: String, _ t0: CFTimeInterval) { let m = (CACurrentMediaTime() - t0) * 1000; var v = all[k] ?? (0, 0, 0); v.n += 1; v.ms += m; v.worst = max(v.worst, m); all[k] = v }
-    static func tell() { for (k, v) in all.sorted(by: { $0.value.ms > $1.value.ms }) { print(String(format: "BENCH     %@: %d times, %.0f ms in all, worst %.1f", k, v.n, v.ms, v.worst)) }; all = [:] }
 }

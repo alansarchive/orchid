@@ -9,7 +9,7 @@ struct OrchidApp: App {
         Window(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Orchid", id: "main") {
             RootView(model: model)
                 .frame(minWidth: 520, minHeight: 420)
-                .task { delegate.model = model; await model.start(); if Bench.isOn { await Bench().run(model) } }
+                .task { delegate.model = model; await model.start(); if Bench.isOn { await Bench().run(model) } else if DemoCalendarSource.isOn { await Film.run(model) } }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1380, height: 860)

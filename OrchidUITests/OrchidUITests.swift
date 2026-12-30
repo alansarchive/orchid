@@ -3,25 +3,30 @@ import XCTest
 /// The checker's tests. Not for merging.
 final class OrchidUITests: XCTestCase {
     private var app: XCUIApplication!
-    private var window: XCUIElement { app.windows.firstMatch }
     override func setUp() { continueAfterFailure = true }
-    private func launch(_ tasks: Bool) {
+    private func launch(_ more: [String]) {
         app = XCUIApplication()
-        app.launchArguments = ["-demo", "YES", "-busy", "YES", "-slow", "YES", "-tasks", tasks ? "YES" : "NO", "-sidebar", "YES", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments = ["-demo", "YES", "-busy", "YES", "-sidebar", "YES", "-ApplePersistenceIgnoreState", "YES"] + more
         app.launch()
-        XCTAssertTrue(window.waitForExistence(timeout: 20)); sleep(2)
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).scroll(byDeltaX: 0, deltaY: 700); sleep(1)
     }
     private func shot(_ name: String) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("orchid-shots")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appendingPathComponent(name + ".png"))
     }
-    private func film(_ name: String, _ key: String, _ m: XCUIElement.KeyModifierFlags = []) {
-        shot(name + "-0"); app.typeKey(key, modifierFlags: m)
-        for i in 1...4 { shot(name + "-\(i)"); usleep(700_000) }
-        sleep(8); shot(name + "-end")
+    /// Pictures twice a second while the app plays one slide, 30 times slower than usual.
+    private func film(_ name: String, _ more: [String]) {
+        launch(["-slow", "YES"] + more); let start = Date()
+        while Date().timeIntervalSince(start) < 4 { usleep(100_000) }
+        for i in 0..<26 { shot(String(format: "%@-%02d", name, i)); usleep(350_000) }
     }
-    func test1Tasks() { launch(true); film("e1-close", "s"); film("e2-open", "s") }
-    func test2Sidebar() { launch(false); film("e3-side", "s", .command); film("e4-side", "s", .command) }
+    func test1Film() { film("f-close", ["-tasks", "YES", "-film", "tasks"]); film("f-side", ["-tasks", "NO", "-film", "sidebar"]); film("f-swipe", ["-tasks", "NO", "-film", "swipe"]) }
+    func test2Narrow() {
+        for wide in [560, 700, 725, 760, 820] {
+            for (state, tasks) in [("week", "NO"), ("week", "YES"), ("details", "NO"), ("day", "YES"), ("month", "YES")] {
+                launch(["-wide", "\(wide)", "-state", state, "-tasks", tasks]); sleep(3); shot("n-\(wide)-\(state)-\(tasks)")
+            }
+        }
+        launch(["-wide", "740", "-state", "week", "-tasks", "YES", "-panelWidth", "480"]); sleep(3); shot("n-740-widepanel")
+    }
 }

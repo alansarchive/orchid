@@ -99,11 +99,11 @@ final class MonthGrid: NSView {
         // Drawn once at the narrower width first, so the days only ever stretch.
         let w = cellWidth(width)
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        for c in cells.values where c.visibleRect.height > 0 { c.draw(at: w) }
+        for c in cells.values where c.visibleRect.height > 0 { c.repaint(at: w) }
         CATransaction.commit()
     }
     func didSlide() { moving = false; sharpen() }
-    func sharpen() { for c in cells.values where c.drawnWidth != c.bounds.width { c.needsDisplay = true } }
+    func sharpen() { for c in cells.values where c.wantedWidth != c.bounds.width { c.repaint() } }
 
     @objc private func scrolled() {
         guard bounds.width > 0 else { return }
@@ -136,7 +136,7 @@ final class MonthGrid: NSView {
                 let c = cells[day] ?? MonthCell(day: day)
                 c.frame = NSRect(x: Self.side + CGFloat(k % 7) * (w + Self.gap), y: y, width: w, height: Self.row)
                 if new { cells[day] = c; fill(c); doc.addSubview(c) }
-                if !moving, c.drawnWidth != c.bounds.width { c.needsDisplay = true }
+                if !moving, c.wantedWidth != c.bounds.width { c.repaint() }
             }
         }
         for d in Array(cells.keys) where !keep.contains(d) { cells.removeValue(forKey: d)?.removeFromSuperview() }
@@ -196,38 +196,31 @@ final class MonthTitle: FlippedView {
     func place(step: CGFloat) { for (i, t) in days.enumerated() { t.setFrameOrigin(NSPoint(x: CGFloat(i) * step + 6, y: 36)) } }
 }
 
-final class MonthCell: FlippedView {
+final class MonthCell: PictureView {
     let day: Int
     private var events: [CalendarEvent] = []
     private var today = false
-    private(set) var drawnWidth: CGFloat = 0
-    var over = false { didSet { if over != oldValue { needsDisplay = true } } }
+    var over = false { didSet { if over != oldValue { repaint() } } }
 
     init(day: Int) {
         self.day = day
         super.init(frame: .zero)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
         setAccessibilityElement(true); setAccessibilityRole(.button)
         setAccessibilityLabel(Day.date(day).formatted(date: .complete, time: .omitted))
     }
     required init?(coder: NSCoder) { fatalError() }
 
     func set(events: [CalendarEvent], today: Bool) {
-        guard events != self.events || today != self.today || drawnWidth == 0 else { return }
-        self.events = events; self.today = today; needsDisplay = true
+        guard events != self.events || today != self.today || wantedWidth == 0 else { return }
+        self.events = events; self.today = today; repaint()
     }
-    func draw(at w: CGFloat) {
-        let was = frame.size
-        setFrameSize(NSSize(width: w, height: was.height))
-        needsDisplay = true; displayIfNeeded()
-        setFrameSize(was)
+    override var sliver: CGFloat { 14 }
+    override func painter() -> (CGSize) -> Void {
+        let day = day, events = events, today = today, over = over
+        return { Self.paint($0, day, events, today, over) }
     }
-
-    override func draw(_ dirty: NSRect) {
-        let w = bounds.width
-        drawnWidth = w
-        if w > 40 { layer?.contentsCenter = CGRect(x: (w - 14) / w, y: 0, width: 2 / w, height: 1) }
+    nonisolated private static func paint(_ size: CGSize, _ day: Int, _ events: [CalendarEvent], _ today: Bool, _ over: Bool) {
+        let w = size.width, bounds = NSRect(origin: .zero, size: size)
         let r = bounds.insetBy(dx: today ? 1 : 0.5, dy: today ? 1 : 0.5), shape = NSBezierPath(roundedRect: r, xRadius: 8, yRadius: 8)
         Theme.raised.setFill(); shape.fill()
         if over { Theme.sky.withAlphaComponent(0.1).setFill(); shape.fill() }

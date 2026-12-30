@@ -52,7 +52,6 @@ struct Toolbar: View {
     private static let spans: DateIntervalFormatter = { let i = DateIntervalFormatter(); i.dateTemplate = "MMM d"; return i }()
 
     private var title: String {
-        let t0 = CACurrentMediaTime(); defer { Clocked.add("toolbar title redone", t0) }
         if model.view == .month { return Self.months.string(from: Day.date(model.month)) }
         if model.dayOpen { return Self.days.string(from: Day.date(model.selected)) }
         return Self.spans.string(from: Day.date(model.visible.lowerBound), to: Day.date(model.visible.upperBound))
@@ -301,7 +300,35 @@ struct WindowSetup: NSViewRepresentable {
             w.isOpaque = false; w.backgroundColor = .clear
             w.titlebarAppearsTransparent = true
             w.isMovableByWindowBackground = false
-            for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { w.standardWindowButton(b)?.isHidden = !show }
+            for b in Lights.all { w.standardWindowButton(b)?.isHidden = !show }
+            context.coordinator.keep(w)
+        }
+    }
+    func makeCoordinator() -> Lights { Lights() }
+
+    /// Keeps the three window dots centred over the sidebar's icons, with the same room left, right and above.
+    @MainActor final class Lights: NSObject {
+        static let all = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+        private weak var window: NSWindow?
+        func keep(_ w: NSWindow) {
+            if window == nil {
+                window = w
+                for b in Self.all.compactMap({ w.standardWindowButton($0) }) {
+                    b.postsFrameChangedNotifications = true
+                    NotificationCenter.default.addObserver(self, selector: #selector(place), name: NSView.frameDidChangeNotification, object: b)
+                }
+                for n in [NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification, NSWindow.didBecomeKeyNotification] { NotificationCenter.default.addObserver(self, selector: #selector(place), name: n, object: w) }
+            }
+            place()
+        }
+        @objc private func place() {
+            guard let w = window, !w.styleMask.contains(.fullScreen) else { return }
+            for (i, b) in Self.all.enumerated() {
+                guard let b = w.standardWindowButton(b), let box = b.superview else { continue }
+                let s = b.frame.size, step = s.width + 6, room = (Theme.sidebar - step * 2 - s.width) / 2
+                let o = NSPoint(x: room + step * CGFloat(i), y: box.isFlipped ? room : box.bounds.height - room - s.height)
+                if abs(b.frame.minX - o.x) > 0.1 || abs(b.frame.minY - o.y) > 0.1 { b.setFrameOrigin(o) }
+            }
         }
     }
 }

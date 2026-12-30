@@ -70,7 +70,6 @@ final class StageView: FlippedView {
     private func card(_ r: Room) -> NSRect { NSRect(x: r.left, y: Theme.gap, width: max(60, bounds.width - r.left - r.right), height: max(60, bounds.height - 2 * Theme.gap)) }
 
     func update(revision: Int, selected: Int) {
-        let t0 = CACurrentMediaTime(); defer { Clocked.add("whole stage update", t0) }
         week.alphaValue = model.view == .week ? 1 : 0
         let monthly = model.view == .month
         if month.isHidden == monthly {
@@ -204,7 +203,6 @@ final class StageView: FlippedView {
     }
 
     override func layout() {
-        let t0 = CACurrentMediaTime(); defer { Clocked.add("whole stage layout", t0) }
         super.layout()
         guard bounds.width > 100, bounds.height > 60 else { return }
         if link == nil { goal = wanted; now = goal; tighten() }
