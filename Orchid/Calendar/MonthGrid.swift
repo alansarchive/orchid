@@ -70,7 +70,7 @@ final class MonthGrid: NSView {
 
     private func go(_ m: Int) {
         top = m
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { jump(m); return }
+        if Still.on { jump(m); return }
         glide = (scroll.contentView.bounds.origin.y, limit(months[m].y - 58), 0)
         if link == nil { link = displayLink(target: self, selector: #selector(step)); link?.add(to: .main, forMode: .common) }
     }

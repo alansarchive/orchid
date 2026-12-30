@@ -80,7 +80,7 @@ final class StageView: FlippedView {
         if monthly { month.update(revision: revision) }
         let next = wanted
         if ready, next != goal {
-            if week.resizing || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if week.resizing || Still.on {
                 stop(); goal = next; now = next; needsLayout = true
             } else {
                 goal = next; from = now; began = 0
@@ -124,7 +124,7 @@ final class StageView: FlippedView {
     /// Only the finished card is moved, so nothing is worked out along the way.
     private func fly(open: Bool) {
         flight += 1
-        let mine = flight, c = card(now), still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || model.view != .week || !ready
+        let mine = flight, c = card(now), still = Still.on || model.view != .week || !ready
         for l in [dayCard.layer, day.layer, veil.layer] { l?.removeAllAnimations() }
         opened = open
         if open {

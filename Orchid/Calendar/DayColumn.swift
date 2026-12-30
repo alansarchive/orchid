@@ -448,7 +448,7 @@ final class HourAxis: NSView {
         func opacity(_ near: Int, _ mini: Bool) -> Float { abs(minute - near) < 22 ? 0 : mini ? 0.85 : 1 }
 
         func shrink(_ mini: Bool, _ near: Int) {
-            let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let still = Still.on
             func go(_ l: CALayer, _ key: String, _ to: Any, _ length: CFTimeInterval, bounce: Bool = true) {
                 let a = CABasicAnimation(keyPath: key)
                 a.fromValue = l.presentation()?.value(forKeyPath: key) ?? l.value(forKeyPath: key)
@@ -608,7 +608,7 @@ final class DayHeader: NSView {
     func fit(maxWidth: CGFloat) -> NSSize { content.fit(maxWidth: maxWidth) }
     /// Says where to go. True while it isn't there yet.
     func fall(to y: CGFloat) -> Bool {
-        if goal == nil || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { lift = y; speed = 0 }
+        if goal == nil || Still.on { lift = y; speed = 0 }
         goal = y
         return lift != y
     }
