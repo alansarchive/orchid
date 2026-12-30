@@ -1,6 +1,26 @@
 import AppKit
 import IOSurface
 
+/// Small pictures, painted on whichever thread asks.
+enum Painting {
+    static func image(_ size: CGSize, _ scale: CGFloat, _ paint: (CGSize) -> Void) -> CGImage? {
+        let w = max(1, Int((size.width * scale).rounded())), h = max(1, Int((size.height * scale).rounded()))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let cg = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        run(cg, w, h, size, paint)
+        return cg.makeImage()
+    }
+    /// Top-left is the origin, as in the app's flipped views.
+    static func run(_ cg: CGContext, _ w: Int, _ h: Int, _ size: CGSize, _ paint: (CGSize) -> Void) {
+        cg.translateBy(x: 0, y: CGFloat(h)); cg.scaleBy(x: CGFloat(w) / size.width, y: -CGFloat(h) / size.height)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: true)
+        autoreleasepool { paint(size) }
+        NSGraphicsContext.restoreGraphicsState()
+    }
+}
+
 /// A view whose picture is painted away from the main thread, so painting never holds up a motion.
 /// Until a new picture is ready the last one stays, stretched to fit.
 class PictureView: FlippedView {
@@ -88,11 +108,7 @@ class PictureView: FlippedView {
         guard let cg = CGContext(data: s.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: s.bytesPerRow, space: space,
                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
         cg.clear(CGRect(x: 0, y: 0, width: w, height: h))
-        cg.translateBy(x: 0, y: CGFloat(h)); cg.scaleBy(x: CGFloat(w) / size.width, y: -CGFloat(h) / size.height)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: true)
-        autoreleasepool { paint(size) }
-        NSGraphicsContext.restoreGraphicsState()
+        Painting.run(cg, w, h, size, paint)
         cg.flush()
         return s
     }

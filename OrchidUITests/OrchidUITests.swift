@@ -91,6 +91,20 @@ final class OrchidUITests: XCTestCase {
         for y in stride(from: 0.30, to: 0.50, by: 0.01) { at(0.20, y).hover(); if y > 0.33 && y < 0.38 { shot("18-line-\(Int(y * 100))") } }
     }
 
+    func test7QuickAndNarrow() {
+        for _ in 0..<9 { app.typeKey("s", modifierFlags: []) }
+        shot("30-mid-toggle"); sleep(1); shot("31-after-toggles")
+        app.typeKey("s", modifierFlags: []); sleep(1)
+        at(0.45, 0.50).scroll(byDeltaX: 0, deltaY: 200); sleep(1); shot("32-titles")
+        // Narrow, with a new event's details open.
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        corner.press(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: -(window.frame.width - 730), dy: 0))); sleep(1)
+        shot("33-narrow")
+        at(0.30, 0.60).press(forDuration: 0.1, thenDragTo: at(0.30, 0.68)); sleep(1); shot("34-narrow-details")
+        let field = app.textFields["Location"].firstMatch
+        if field.exists { field.click(); app.typeText("coffee shop"); sleep(1); shot("35-location") }
+    }
+
     func test6Playful() {
         at(0.45, 0.50).scroll(byDeltaX: -40, deltaY: 0); shot("19-swiping"); sleep(2); shot("20-settled")
         app.typeKey("t", modifierFlags: []); sleep(1)

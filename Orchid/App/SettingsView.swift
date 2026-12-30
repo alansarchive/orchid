@@ -39,6 +39,9 @@ struct AccountsView: View {
     @Bindable var accounts: GoogleAccounts
     let people: People
     @State private var choosing = false
+    @State private var mapsKey = ""
+    @State private var hasMaps = Places.key != nil
+    private func saveMaps() { Places.use(mapsKey); mapsKey = ""; hasMaps = Places.key != nil }
 
     var body: some View {
         Form {
@@ -59,6 +62,16 @@ struct AccountsView: View {
                 if let p = accounts.problem { Text(p).foregroundStyle(.red) }
                 else if people.reading { Text("Reading your contacts and who has emailed you, for guest suggestions. This stays on your Mac.") }
                 else if !accounts.ready { Text("It's the Desktop app client file you downloaded from Google Cloud.") }
+            }
+            Section {
+                if hasMaps {
+                    HStack { Text("Place search is on"); Spacer(); Button("Remove key") { Places.use(""); hasMaps = false } }
+                } else {
+                    SecureField("API key", text: $mapsKey).onSubmit(saveMaps)
+                    Button("Use this key", action: saveMaps).disabled(mapsKey.isEmpty)
+                }
+            } header: { Text("Google Maps") } footer: {
+                Text(hasMaps ? "\(Places.used) of \(Places.most) searches this month. Orchid stops there, before the free ones run out." : "For suggestions while you type a location. The key stays on this Mac.")
             }
         }
         .formStyle(.grouped)

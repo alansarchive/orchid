@@ -53,6 +53,13 @@ final class Bench: NSObject {
         model.closeDay()
         try? await Task.sleep(for: .milliseconds(400))
         await measure("next and last week", 0.32) { i in model.page(i % 2 == 0 ? 1 : -1) }
+        await measure("scrolling up and down", 1) { i in
+            Task { for _ in 0..<110 { model.weekGrid?.nudge(0, i % 2 == 0 ? 11 : -11); try? await Task.sleep(for: .milliseconds(8)) } }
+        }
+        // Again and again before it's done.
+        await measure("tasks panel, back and forth", 0.9) { _ in
+            Task { for _ in 0..<8 { model.toggleTasks(); try? await Task.sleep(for: .milliseconds(90)) } }
+        }
         await measure("swiping", 1) { i in
             Task { for _ in 0..<110 { model.weekGrid?.nudge(i % 2 == 0 ? 32 : -32); try? await Task.sleep(for: .milliseconds(8)) } }
         }
