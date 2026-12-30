@@ -140,10 +140,9 @@ final class OrchidUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(dot.exists)
         if dot.exists { XCTAssertEqual(dot.frame.minX, home, accuracy: 1, "back where they were") }
-        // With the pointer waiting at the left edge the sidebar floats out, and the dots with it.
-        at(0.004, 0.5).hover()
+        // At the left edge the sidebar floats out, and the dots with it, also right after quick toggling. A pointer that was there already has to move first.
         for _ in 0..<5 { app.typeKey("s", modifierFlags: .command) }
-        sleep(1); shot("31-dots-floating")
+        at(0.02, 0.4).hover(); at(0.004, 0.5).hover(); sleep(1); shot("31-dots-floating")
         XCTAssertTrue(dot.exists && dot.isHittable)
         at(0.45, 0.5).hover(); sleep(1); shot("31-floated-away")
         app.typeKey("s", modifierFlags: .command); sleep(1)
