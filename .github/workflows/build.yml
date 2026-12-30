@@ -1,25 +1,29 @@
 name: Build
-# Scratch: how smooth the last versions are, on one and the same Mac.
+# Scratch: how smooth the sidebar is in two versions, on one and the same Mac.
 on:
   workflow_dispatch:
 permissions: { contents: read }
 jobs:
   compare:
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - run: |
-          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
-          for c in 1fcedb2 f3c2155 bfbaa92; do
+          for c in 1fcedb2 bfbaa92; do
             git worktree add -q /tmp/$c $c
+            python3 - /tmp/$c/Orchid/App/Bench.swift <<'P'
+          import sys,re
+          p=sys.argv[1]; s=open(p).read()
+          s,n=re.subn(r'(func measure\([^{]*\{\n)', r'\1        if !["sidebar", "sidebar in Back", "tasks panel", "tasks panel, back and forth"].contains(name) { return }\n', s, count=1)
+          assert n==1; open(p,'w').write(s)
+          P
             (cd /tmp/$c && xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 build > /tmp/$c.txt 2>&1 && echo built $c || grep error: /tmp/$c.txt)
           done
-          sleep 45
-          for n in 1 2; do for c in 1fcedb2 f3c2155 bfbaa92; do
-            echo "LOAD $(uptime)"
+          sleep 90
+          for n in 1 2 3 4 5 6 7 8; do for c in $([ $((n%2)) = 0 ] && echo bfbaa92 1fcedb2 || echo 1fcedb2 bfbaa92); do
             "/tmp/$c/build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta" -demo YES -bench YES > /tmp/b.txt 2>&1 & P=$!
-            for i in $(seq 170); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null || true
-            grep "BENCH.*missed" /tmp/b.txt | sed "s/BENCH/ROW $n $c/" || true; sleep 5
+            for i in $(seq 90); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null || true
+            grep "BENCH.*missed" /tmp/b.txt | sed "s/BENCH/ROW $n $c/" || true; sleep 3
           done; done
