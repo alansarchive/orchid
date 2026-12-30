@@ -154,6 +154,7 @@ final class OrchidUITests: XCTestCase {
     func test8Back() {
         // A tick asks how long it took, and Back shows the answer.
         app.buttons.matching(identifier: "Mark done").firstMatch.click(); sleep(1); shot("39-took")
+        XCTAssertTrue(app.buttons["Mark not done"].firstMatch.exists, "a ticked task looks ticked under Done today")
         let took = app.textFields["Minutes it took"]
         XCTAssertTrue(took.exists)
         took.click(); app.typeText("25"); app.typeKey(.return, modifierFlags: []); sleep(1)

@@ -33,13 +33,13 @@ struct TaskPanel: View {
                 LazyVStack(alignment: .leading, spacing: 5) {
                     if model.filter == .today {
                         // One list, in the order of the day.
-                        ForEach(open.filter(isToday).sorted { ($0.start ?? .max, $0.title) < ($1.start ?? .max, $1.title) }) { TaskRow(model: model, task: $0) }
+                        rows("today", open.filter(isToday).sorted { ($0.start ?? .max, $0.title) < ($1.start ?? .max, $1.title) })
                         if count(.today) == 0 { note("Nothing planned for today yet. Set a task\u{2019}s day to today and it shows here.") }
                     } else {
                         let waiting = model.filter == .all && focusDay >= today ? open.filter { $0.day == focusDay && ($0.start == nil || $0.minutes == 0) } : []
                         if !waiting.isEmpty {
                             ListHead(name: "Needs a time", count: waiting.count, color: Color(hex: "#ffd166"), ink: Color(hex: "#ffe1a0"))
-                            ForEach(waiting) { TaskRow(model: model, task: $0) }
+                            rows("waiting", waiting)
                         }
                         ForEach(model.data.areas.filter(\.task)) { area in
                             let list = open.filter { $0.area == area.key && passes($0) }.sorted { ($0.day ?? $0.due ?? .max) < ($1.day ?? $1.due ?? .max) }
@@ -49,7 +49,7 @@ struct TaskPanel: View {
                     }
                     if !done.isEmpty {
                         ListHead(name: "Done today", count: done.count, color: Color.sky, ink: Color.mute)
-                        ForEach(done) { TaskRow(model: model, task: $0) }
+                        rows("done", done)
                     }
                     if let p = model.craft.problem { Text(p).font(Theme.text(13)).foregroundStyle(Color(hex: "#ff9db8")).padding(12) }
                     if model.data.tasks.isEmpty { note("Press + on an area to add a task, or connect Craft in Settings, under Accounts.") }
@@ -60,6 +60,9 @@ struct TaskPanel: View {
         }
     }
 
+    /// The same task can be in two lists, so each row is known by its list as well.
+    private struct Listed: Identifiable { let id: String, task: OrchidTask }
+    private func rows(_ list: String, _ tasks: [OrchidTask]) -> some View { ForEach(tasks.map { Listed(id: list + $0.id.uuidString, task: $0) }) { TaskRow(model: model, task: $0.task) } }
     private func note(_ t: String) -> some View { Text(t).font(Theme.text(13)).foregroundStyle(Color.mute).fixedSize(horizontal: false, vertical: true).padding(12) }
 
     private func fold(_ key: String) -> Binding<Bool> {
