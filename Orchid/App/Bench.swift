@@ -3,7 +3,8 @@ import AppKit
 /// Measures the app's own motion: `-demo YES -bench YES` plays each one a few times, prints how evenly the frames came, and quits.
 @MainActor
 final class Bench: NSObject {
-    nonisolated static var isOn: Bool { DemoCalendarSource.isOn && ProcessInfo.processInfo.arguments.contains("-bench") }
+    /// Without `-demo` it's your own calendars that are measured. Nothing in them is touched.
+    nonisolated static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-bench") }
     private var gaps: [Double] = [], last: CFTimeInterval = 0
 
     @objc private func tick(_ l: CADisplayLink) {
@@ -14,7 +15,9 @@ final class Bench: NSObject {
 
     func run(_ model: AppModel) async {
         guard let view = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true })?.contentView else { return }
-        try? await Task.sleep(for: .seconds(3))
+        try? await Task.sleep(for: .seconds(DemoCalendarSource.isOn ? 3 : 12))
+        let width = model.panelWidth
+        print("BENCH window \(Int(view.bounds.width)) wide, \(model.weekGrid?.shownBlocks ?? 0) blocks")
         let link = view.displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         func measure(_ name: String, _ seconds: Double, _ act: (Int) -> Void) async {
@@ -50,11 +53,15 @@ final class Bench: NSObject {
         model.closeDay()
         try? await Task.sleep(for: .milliseconds(400))
         await measure("next and last week", 0.32) { i in model.page(i % 2 == 0 ? 1 : -1) }
+        await measure("swiping", 1) { i in
+            Task { for _ in 0..<110 { model.weekGrid?.nudge(i % 2 == 0 ? 32 : -32); try? await Task.sleep(for: .milliseconds(8)) } }
+        }
         model.weekGrid?.willResize(); model.dayGrid?.willResize()
         await measure("resize", 0.4) { i in
             Task { for n in 0..<24 { model.resizePanel(i % 2 == 0 ? 300 + CGFloat(n) * 6 : 438 - CGFloat(n) * 6); try? await Task.sleep(for: .milliseconds(8)) } }
         }
         model.weekGrid?.didResize(); model.dayGrid?.didResize()
+        model.resizePanel(width)
         fflush(stdout)
         exit(0)
     }

@@ -55,6 +55,7 @@ final class AppModel {
     @ObservationIgnored private var loaded: ClosedRange<Int>?
     @ObservationIgnored private var refreshed = Date.distantPast
     @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var nudged: Task<Void, Never>?
     @ObservationIgnored private var clock: Timer?
     @ObservationIgnored private var keys: Any?
 
@@ -81,7 +82,13 @@ final class AppModel {
             let used = MainActor.assumeIsolated { self?.handle(event) ?? false }
             return used ? nil : event
         }
-        source.onChange = { [weak self] in MainActor.assumeIsolated { self?.reload() } }
+        source.onChange = { [weak self] in
+            MainActor.assumeIsolated {
+                // The Mac's calendars often say so many times in a row.
+                self?.nudged?.cancel()
+                self?.nudged = Task { try? await Task.sleep(for: .milliseconds(700)); if !Task.isCancelled { self?.reload() } }
+            }
+        }
         google.onProblem = { [weak self] text in Task { @MainActor in if self?.accounts.problem != text { self?.accounts.problem = text; self?.problem = text } } }
         accounts.onChange = { [weak self] in self?.accountsChanged() }
         google.use(accounts.emails)
@@ -141,17 +148,42 @@ final class AppModel {
                 // What's on this Mac comes first, and Google's answer follows.
                 let quick = await source.quick(days: want)
                 if Task.isCancelled { return }
-                events = Dictionary(grouping: quick, by: \.day); revision += 1
+                await take(quick)
             }
             let found = await source.events(days: want)
             if Task.isCancelled { return }
-            events = Dictionary(grouping: found, by: \.day)
-            revision += 1
+            await take(found)
         }
     }
 
-    func timed(_ day: Int) -> [CalendarEvent] { (events[day] ?? []).filter { !$0.allDay && !hidden.contains($0.calendarID) } }
-    func allDay(_ day: Int) -> [CalendarEvent] { (events[day] ?? []).filter { $0.allDay && !hidden.contains($0.calendarID) } }
+    func timed(_ day: Int) -> [CalendarEvent] { shown(day).filter { !$0.allDay } }
+    func allDay(_ day: Int) -> [CalendarEvent] { shown(day).filter(\.allDay) }
+
+    /// A day's events, each one once: a holiday or a meeting that's on several calendars comes from the one you can change, if there is one.
+    private func shown(_ day: Int) -> [CalendarEvent] {
+        if onceAt != revision { onceAt = revision; once = [:] }
+        if let done = once[day] { return done }
+        struct Same: Hashable { let title: String, start: Int, end: Int, allDay: Bool }
+        var at: [Same: Int] = [:], out: [CalendarEvent] = []
+        for e in events[day] ?? [] where !hidden.contains(e.calendarID) {
+            let key = Same(title: e.title.lowercased().replacingOccurrences(of: "\u{2019}", with: "'").trimmingCharacters(in: .whitespaces), start: e.start, end: e.end, allDay: e.allDay)
+            if let i = at[key], out[i].calendarID != e.calendarID { if e.editable, !out[i].editable { out[i] = e } } else { at[key] = out.count; out.append(e) }
+        }
+        once[day] = out
+        return out
+    }
+    @ObservationIgnored private var once: [Int: [CalendarEvent]] = [:]
+    @ObservationIgnored private var onceAt = -1
+
+    /// Always in the same order, and only taken over when something is different, so nothing is painted again for no reason.
+    private func take(_ found: [CalendarEvent]) async {
+        let old = events
+        let new = await Task.detached(priority: .userInitiated) { () -> [Int: [CalendarEvent]]? in
+            let g = Dictionary(grouping: found, by: \.day).mapValues { $0.sorted { ($0.start, -$0.end, $0.title, $0.id, $0.calendarID) < ($1.start, -$1.end, $1.title, $1.id, $1.calendarID) } }
+            return g == old ? nil : g
+        }.value
+        if let new, !Task.isCancelled { events = new; revision += 1 }
+    }
 
     func area(_ key: String) -> Area {
         data.areas.first { $0.key == key } ?? Area(key: key, name: "Miscellaneous", color: "#a9c3da", task: true)
@@ -185,7 +217,6 @@ final class AppModel {
     }
     func calendarColor(_ id: String) -> String { calendars.first { $0.id == id }?.color ?? "#7aa7ff" }
 
-    /// What's on now and what's next: tasks first, then the calendar, then the routine.
     /// What's left of a day: open time until 22:00 around everything with a place, less the tasks still waiting for one.
     func room(_ day: Int) -> (free: Int, over: Int, planned: Int) {
         let from = day == today ? max(minute, wake(day)) : wake(day), to = min(1320, bed(day))
@@ -201,6 +232,7 @@ final class AppModel {
     private func wake(_ day: Int) -> Int { data.sleep.count == 7 ? data.sleep[Day.weekday(day)].wake : 510 }
     private func bed(_ day: Int) -> Int { data.sleep.count == 7 ? data.sleep[Day.weekday(day)].bed : 1470 }
 
+    /// What's on now and what's next: tasks first, then the calendar, then the routine.
     func nowAndNext() -> (now: Block?, next: Block?) {
         let real = real(today).filter { if case .event(let e) = $0.kind { return !e.cancelled } else { return $0.task?.isDone != true } }
         let routine = routine(today).filter { if case .routine(let r) = $0.kind { return !r.open } else { return true } }
