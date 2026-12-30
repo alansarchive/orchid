@@ -31,7 +31,10 @@
 		0A0000000000000000000003 = {isa = PBXGroup; children = (0A0000000000000000000002 /* Orchid */, 0B0000000000000000000002 /* OrchidUITests */, 0A0000000000000000000004 /* Products */); sourceTree = "<group>"; };
 		0A0000000000000000000004 /* Products */ = {isa = PBXGroup; children = (0A0000000000000000000001 /* Orchid.app */, 0B0000000000000000000001 /* OrchidUITests.xctest */); name = Products; sourceTree = "<group>"; };
 		0A0000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		0A0000000000000000000006 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		0C0000000000000000000001 /* Packages/Hearing */ = {isa = XCLocalSwiftPackageReference; relativePath = Packages/Hearing; };
+		0C0000000000000000000002 /* Hearing */ = {isa = XCSwiftPackageProductDependency; productName = Hearing; };
+		0C0000000000000000000003 /* Hearing in Frameworks */ = {isa = PBXBuildFile; productRef = 0C0000000000000000000002 /* Hearing */; };
+		0A0000000000000000000006 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (0C0000000000000000000003 /* Hearing in Frameworks */); runOnlyForDeploymentPostprocessing = 0; };
 		0A0000000000000000000007 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		0A0000000000000000000008 /* Orchid */ = {
 			isa = PBXNativeTarget;
@@ -41,6 +44,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (0A0000000000000000000002 /* Orchid */);
 			name = Orchid;
+			packageProductDependencies = (0C0000000000000000000002 /* Hearing */);
 			productName = Orchid;
 			productReference = 0A0000000000000000000001 /* Orchid.app */;
 			productType = "com.apple.product-type.application";
@@ -53,6 +57,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (en, Base);
 			mainGroup = 0A0000000000000000000003;
+			packageReferences = (0C0000000000000000000001 /* Packages/Hearing */);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0A0000000000000000000004 /* Products */;
 			projectDirPath = "";

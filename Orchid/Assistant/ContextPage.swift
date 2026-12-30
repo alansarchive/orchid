@@ -120,7 +120,7 @@ struct ContextPage: View {
                             Button("Cancel", role: .cancel) {}
                         }
                 }
-            }
+            }.frame(height: 30)
             if !n.about.isEmpty { Text(n.about).foregroundStyle(Color.mute).padding(.top, 2) }
             VStack(alignment: .leading, spacing: 0) { ForEach(n.lines) { FactRow(memory: memory, note: n.name, line: $0) } }.padding(.top, 12)
             HStack(spacing: 8) {
@@ -152,7 +152,7 @@ struct ContextPage: View {
     }
     private var fileList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Files").font(Theme.text(18, .semibold))
+            Text("Files").font(Theme.text(18, .semibold)).frame(height: 30)
             Text("What you gave Orion and what it made. They\u{2019}re in the Orion folder on your Mac. Drop files here to add them.").foregroundStyle(Color.mute).padding(.top, 2).padding(.bottom, 12)
             if files.isEmpty { Text("Nothing here yet.").foregroundStyle(Color.mute) }
             ForEach(files.prefix(300)) { f in FileRow(file: f) { OrionFiles.trash(f.name); files = OrionFiles.list() } }

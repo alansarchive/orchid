@@ -53,7 +53,28 @@ final class OrionRunner {
         }
     }
 
-    init(resume: String?, call: @escaping (String, [String: Any]) async -> (String, Bool), tell: @escaping (Event) -> Void) throws {
+    /// Named, so it's never one that bills extra. Your own Claude Code settings could allow more, so they're left out.
+    private static let always = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+                                 "--model", "claude-opus-5-6",
+                                 "--restricted", "--setting-sources", "", "--permission-mode", "dontAsk", "--permission-prompts", "none", "--disable-slash-commands"]
+
+    convenience init(resume: String?, call: @escaping (String, [String: Any]) async -> (String, Bool), tell: @escaping (Event) -> Void) throws {
+        var a = Self.always + ["--effort", "high",
+                 "--tools", OrionTools.own.joined(separator: ","),
+                 "--allowedTools", OrionTools.allowed.joined(separator: ","),
+                 // Orchid's own tools, answered over this same line.
+                 "--mcp-config", #"{"mcpServers":{"\#(OrionHands.server)":{"type":"sdk","name":"\#(OrionHands.server)","alwaysLoad":true}}}"#,
+                 "--system-prompt", Orion.manner]
+        if !OrionTools.blocked.isEmpty { a += ["--disallowedTools", OrionTools.blocked.joined(separator: ",")] }
+        if let resume { a += ["--resume", resume] }
+        try self.init(a, servers: [OrionHands.server], call: call, tell: tell)
+    }
+    /// One without any tools or apps, that keeps no record. It only reads a text and answers.
+    convenience init(namesOnly manner: String, tell: @escaping (Event) -> Void) throws {
+        try self.init(Self.always + ["--effort", "low", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--system-prompt", manner], servers: [], call: { _, _ in ("No.", true) }, tell: tell)
+    }
+
+    private init(_ arguments: [String], servers: [String], call: @escaping (String, [String: Any]) async -> (String, Bool), tell: @escaping (Event) -> Void) throws {
         self.tell = tell; self.call = call
         guard let claude = Self.find() else { throw CalendarProblem("Orion needs the Claude app or Claude Code on this Mac.") }
         // Writing to a program that has just quit would otherwise take Orchid down with it.
@@ -62,19 +83,7 @@ final class OrionRunner {
         try FileManager.default.createDirectory(at: room, withIntermediateDirectories: true)
         process.executableURL = claude
         process.currentDirectoryURL = room
-        var a = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                 // Named, so it's never one that bills extra.
-                 "--model", "claude-opus-5-6", "--effort", "high",
-                 // Your own Claude Code settings could allow more, so they're left out.
-                 "--restricted", "--setting-sources", "", "--permission-mode", "dontAsk", "--permission-prompts", "none", "--disable-slash-commands",
-                 "--tools", OrionTools.own.joined(separator: ","),
-                 "--allowedTools", OrionTools.allowed.joined(separator: ","),
-                 // Orchid's own tools, answered over this same line.
-                 "--mcp-config", #"{"mcpServers":{"\#(OrionHands.server)":{"type":"sdk","name":"\#(OrionHands.server)","alwaysLoad":true}}}"#,
-                 "--system-prompt", Orion.manner]
-        if !OrionTools.blocked.isEmpty { a += ["--disallowedTools", OrionTools.blocked.joined(separator: ",")] }
-        if let resume { a += ["--resume", resume] }
-        process.arguments = a
+        process.arguments = arguments
         // Only what it needs. An API key in the environment would bill apart from your plan.
         let env = ProcessInfo.processInfo.environment
         var e = env.filter { ["HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "SHELL"].contains($0.key) }
@@ -97,7 +106,7 @@ final class OrionRunner {
             if d.isEmpty { h.readabilityHandler = nil } else { said.add(d) }
         }
         try process.run()
-        try write(["type": "control_request", "request_id": UUID().uuidString, "request": ["subtype": "initialize", "sdkMcpServers": [OrionHands.server]]])
+        try write(["type": "control_request", "request_id": UUID().uuidString, "request": ["subtype": "initialize", "sdkMcpServers": servers]])
         Task { [weak self] in
             for await l in lines { self?.read(l) }
             self?.finish(said.text)

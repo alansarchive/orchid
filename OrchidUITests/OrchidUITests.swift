@@ -131,6 +131,13 @@ final class OrchidUITests: XCTestCase {
         app.typeKey("v", modifierFlags: .command); usleep(500_000)
         app.typeText("Read this"); shot("31-attached"); app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(words("I saved a plan").waitForExistence(timeout: 15)); shot("31-files")
+        // Dictation: words while you speak, a second reading, the names put right, and a word you change is learned.
+        app.typeKey("d", modifierFlags: .command); sleep(2); shot("41-listening"); sleep(3)
+        app.typeKey(.return, modifierFlags: []); usleep(700_000); shot("41-names")
+        XCTAssertTrue(words("Korea group → Choria group").waitForExistence(timeout: 10), "the names are checked"); shot("41-dictated")
+        XCTAssertEqual(field.value as? String, "Move the walk to three and tell the Choria group that Harbour House is booked")
+        app.typeKey("a", modifierFlags: .command); app.typeText("Move the walk to three and tell the Choria group that Harbour Hoos is booked"); app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(words("meant “Hoos”").waitForExistence(timeout: 5), "what you change is learned"); sleep(3); shot("41-learned")
         app.typeText("fail"); app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'signed in to Claude' OR label CONTAINS 'signed in to Claude'")).firstMatch.waitForExistence(timeout: 10)); shot("32-not-signed-in")
         app.typeKey(.escape, modifierFlags: []); sleep(1); shot("33-chat-closed")

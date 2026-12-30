@@ -11,6 +11,8 @@
 	</dict>
 	<key>CFBundleDisplayName</key>
 	<string>$(PRODUCT_NAME)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Orchid writes down what you dictate to Orion. The sound stays on this Mac.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Orchid shows your calendars and saves the events you make or change.</string>
 </dict>

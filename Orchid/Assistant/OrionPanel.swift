@@ -18,6 +18,7 @@ extension AppModel {
         orion.open(self)
     }
     func closeChat() {
+        orion.dictation.leave()
         slide { chatShown = false }
         NSApp.keyWindow?.makeFirstResponder(nil)
     }
@@ -39,6 +40,7 @@ struct OrionPanel: View {
             head
             if looking != nil { search } else if orion.chat.messages.isEmpty { hello } else { talk }
             if let p = orion.problem { Text(p).font(Theme.text(13)).foregroundStyle(Color(hex: "#ffb3c6")).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 8) }
+            DictationRow(dictation: orion.dictation).padding(.horizontal, 14)
             field
         }
         .padding(.vertical, Theme.gap)
@@ -152,15 +154,67 @@ struct OrionPanel: View {
         HStack(alignment: .bottom, spacing: 6) {
             PillButton(symbol: "paperclip", help: "Attach files") { pick() }.padding(.bottom, 3)
             TextField("Ask \(Orion.name)", text: Bindable(orion).typed, axis: .vertical).textFieldStyle(.plain).lineLimit(1...8).focused($typing)
-                .onSubmit { orion.send(model); typing = true }
+                .onSubmit { if orion.dictation.on { orion.dictation.stop() } else { orion.send(model) }; typing = true }
                 .padding(.vertical, 8).accessibilityLabel("Message to \(Orion.name)")
+            MicButton(dictation: orion.dictation) { orion.dictation.press(model); typing = true }.padding(.bottom, 5)
             let ready = orion.busy || !orion.attached.isEmpty || !orion.typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             Button { orion.busy ? orion.stop() : orion.send(model) } label: {
                 Image(systemName: orion.busy ? "stop.fill" : "arrow.up").font(.system(size: orion.busy ? 10 : 13, weight: .bold)).foregroundStyle(ready ? Color.darkInk : Color.mute)
                     .frame(width: 26, height: 26).background(ready ? Color.sky : Color.sky.opacity(0.12), in: .circle).contentShape(.circle)
             }
-            .buttonStyle(.plain).focusable(false).disabled(!ready).help(orion.busy ? "Stop" : "Send").accessibilityLabel(orion.busy ? "Stop" : "Send").padding(.bottom, 5)
+            .buttonStyle(.plain).focusable(false).disabled(!ready || orion.dictation.on).opacity(orion.dictation.on ? 0.4 : 1).help(orion.busy ? "Stop" : "Send").accessibilityLabel(orion.busy ? "Stop" : "Send").padding(.bottom, 5)
         }
+    }
+}
+
+/// Starts and stops dictation, with a ring that follows your voice.
+private struct MicButton: View {
+    let dictation: Dictation, press: () -> Void
+    @State private var over = false
+    var body: some View {
+        let on = dictation.state == .listening, wait = dictation.state == .reading || dictation.state == .fetching
+        Button(action: press) {
+            Image(systemName: on ? "stop.fill" : "mic.fill").font(.system(size: on ? 10 : 12, weight: .semibold))
+                .foregroundStyle(on ? Color.darkInk : over ? .white : Color.mute)
+                .frame(width: 26, height: 26).background(on ? Color.pink : Color.sky.opacity(over ? 0.12 : 0), in: .circle)
+                .background { if on { Circle().fill(Color.pink.opacity(0.28)).scaleEffect(1.05 + 0.5 * CGFloat(dictation.loud)).animation(.linear(duration: 0.12), value: dictation.loud) } }
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain).focusable(false).disabled(wait).opacity(wait ? 0.4 : 1).onHover { over = $0 }
+        .help(on ? "Stop (\u{2318}D)" : "Dictate (\u{2318}D)").accessibilityLabel(on ? "Stop dictating" : "Dictate")
+    }
+}
+
+/// What dictation is doing, over the field.
+private struct DictationRow: View {
+    let dictation: Dictation
+    var body: some View {
+        Group {
+            switch dictation.state {
+            case .off where dictation.canPutBack:
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text("Names fixed: " + dictation.fixes.map { "\($0.heard) \u{2192} \($0.right)" }.joined(separator: ", ")).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    PillButton("Put back", help: "The words the way they were heard") { dictation.putBack() }.fixedSize()
+                }
+            case .off: EmptyView()
+            case .asking:
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Dictation listens on this Mac, so your voice never leaves it. It has to fetch its ears once, about 600 MB.").foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 4) { PillButton("Download", on: true) { dictation.fetch() }; PillButton("Not now") { dictation.notNow() } }
+                }
+            case .fetching:
+                HStack(spacing: 7) {
+                    Text(dictation.got < 0.99 ? "Fetching, \(Int(dictation.got * 100))%" : "Getting it ready, a minute at most").monospacedDigit()
+                    ProgressView(value: min(1, dictation.got)).progressViewStyle(.linear).tint(Color.sky)
+                    PillButton("Stop") { dictation.notNow() }.fixedSize()
+                }
+            case .listening: Text(dictation.ready ? "Listening. Return or \u{2318}D stops it." : "Listening. The words are on their way\u{2026}")
+            case .reading: Text("Reading it once more\u{2026}")
+            case .names: Text("Checking the names\u{2026}")
+            }
+        }
+        .font(Theme.text(13)).foregroundStyle(Color.mute).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, dictation.state == .off && !dictation.canPutBack ? 0 : 8)
     }
 }
 
@@ -196,8 +250,8 @@ private struct SavedRow: View {
             Image(systemName: "text.book.closed").font(.system(size: 11)).foregroundStyle(Color.sky.opacity(there ? 1 : 0.5))
             Text((there ? "Remembered: " : "Forgotten: ") + saved.text).font(Theme.text(13)).foregroundStyle(Color.mute).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect).onTapGesture(perform: open)
-            if there, let raw = saved.raw { PillButton(saved.old == nil ? "Forget" : "Undo", help: saved.old == nil ? "Forget this" : "Put the old line back") { memory.change(.swap(saved.note, old: raw, new: saved.old)) } }
-            else if saved.raw == nil, let old = saved.old, memory.note(saved.note)?.lines.contains(where: { $0.raw == old }) != true { PillButton("Put back") { memory.change(.add(saved.note, line: old, title: nil, about: nil)) } }
+            if there, let raw = saved.raw { PillButton(saved.old == nil ? "Forget" : "Undo", help: saved.old == nil ? "Forget this" : "Put the old line back") { memory.change(.swap(saved.note, old: raw, new: saved.old)) }.fixedSize() }
+            else if saved.raw == nil, let old = saved.old, memory.note(saved.note)?.lines.contains(where: { $0.raw == old }) != true { PillButton("Put back") { memory.change(.add(saved.note, line: old, title: nil, about: nil)) }.fixedSize() }
         }
     }
 }

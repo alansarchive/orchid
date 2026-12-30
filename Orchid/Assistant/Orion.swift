@@ -35,6 +35,7 @@ final class Orion {
     private(set) var apps = UserDefaults.standard.stringArray(forKey: "orionApps")
     /// Goes up when the field should take the keyboard.
     var focus = 0
+    let dictation = Dictation()
     /// Its field has the keyboard.
     @ObservationIgnored var typing = false
 
@@ -89,6 +90,7 @@ final class Orion {
         switchTo(Chat())
     }
     func switchTo(_ c: Chat) {
+        dictation.leave()
         if busy { stop() }
         stopRunner(); busy = false; doing = ""; problem = nil; asked = false
         chat = c
@@ -109,11 +111,12 @@ final class Orion {
 
     func send(_ model: AppModel) {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines), files = attached
-        guard !text.isEmpty || !files.isEmpty, !busy else { return }
+        guard !text.isEmpty || !files.isEmpty, !busy, !dictation.on else { return }
         warm()
         guard runner != nil else { return }
+        let learned = dictation.sent(text, model)
         typed = ""; attached = []; problem = nil
-        let mine = Message(mine: true, text: text, files: files.isEmpty ? nil : files), here = chat.id
+        let mine = Message(mine: true, text: text, saved: learned.isEmpty ? nil : learned, files: files.isEmpty ? nil : files), here = chat.id
         chat.messages.append(mine)
         busy = true; doing = "Thinking"
         keep()

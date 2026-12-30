@@ -14,6 +14,7 @@ def rpc(method, params, id):
         r = json.loads(sys.stdin.readline())
         if r["type"] == "control_response" and r["response"]["request_id"] == f"r{id}": return r["response"]["response"]["mcp_response"]["result"]
 n = 0
+heard = ""
 def tool(name, a):
     global n; n += 1
     ev({"type": "content_block_start", "content_block": {"type": "tool_use", "name": "mcp__orchid__" + name}})
@@ -24,8 +25,16 @@ def say(text):
     for i in range(0, len(text), 6):
         ev({"type": "content_block_delta", "delta": {"type": "text_delta", "text": text[i:i + 6]}}); time.sleep(.02)
     out({"type": "result", "subtype": "success", "is_error": False, "result": text, "session_id": "s1"})
+# The one that only checks names has no tools at all.
+names = "--no-session-persistence" in a
+if names: bad = [f for f, v in need if a[a.index(f) + 1] != v] + [f for f in ["--restricted", "--strict-mcp-config"] if f not in a] + [f for f in ["--allowedTools", "--mcp-config"] if f in a] + (["tools"] if a[a.index("--tools") + 1] else [])
 while line := sys.stdin.readline():
     m = json.loads(line)
+    if names:
+        if m["type"] == "user":
+            t = m["message"]["content"][0]["text"]; time.sleep(1)
+            say('[{"heard": "Korea group", "right": "Choria group"}, {"heard": "nowhere", "right": "x"}]' if not bad and "tell the Korea group" in t.split("<dictated>")[1] and "Stand-up" in t else "[]")
+        continue
     if m["type"] == "control_request" and m["request"]["subtype"] == "initialize":
         rpc("initialize", {"protocolVersion": "2025-11-25"}, 1)
         if len(rpc("tools/list", {}, 2)["tools"]) != 12: bad.append("tools")
@@ -33,6 +42,7 @@ while line := sys.stdin.readline():
     if m["type"] == "control_request":
         out({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": "s1"}); continue
     said = m["message"]["content"][0]["text"]
+    heard += said  # what it remembers is only sent again once it changed
     out({"type": "system", "subtype": "init", "session_id": "s1", "tools": ["WebSearch", "mcp__x__send"], "mcp_servers": []})
     if "fail" in said.split("</orchid>")[-1]:
         out({"type": "result", "subtype": "error", "is_error": True, "result": "Not logged in. Please run /login", "session_id": "s1"}); continue
@@ -53,7 +63,7 @@ while line := sys.stdin.readline():
         got, no = tool("save_memory", {"note": "rules", "fact": "Walks go before nine."})
         key, refused = tool("save_memory", {"note": "rules", "fact": "The password is hunter22"})
         note, no2 = tool("read_memory", {"notes": ["reading-group"]})
-        say("I wrote that down." if not no and refused and "Darkness" in note and "Leave the evenings free" in said else "WRONG " + got + key + note); continue
+        say("I wrote that down." if not no and refused and "Darkness" in note and "Leave the evenings free" in heard else "WRONG " + got + key + note); continue
     if ask.startswith("Read this"):
         parts = m["message"]["content"]
         got, no = tool("save_file", {"name": "Lake plan.md", "text": "# Lake\n"})

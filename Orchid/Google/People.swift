@@ -60,6 +60,9 @@ final class People {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 
+    /// The ones you write with most, by name.
+    func names(_ most: Int) -> [String] { everyone.lazy.filter { $0.name != $0.email }.prefix(most).map(\.name) }
+
     func suggest(_ text: String, without: Set<String>, limit: Int = 6) -> [Person] {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return [] }

@@ -5,9 +5,10 @@ on:
     inputs:
       only: { description: "Only these tests, split by spaces", default: "" }
       times: { description: "How often", default: "5" }
+      hear: { description: "Also try dictation on a made-up voice (fetches 600 MB)", default: "" }
   push:
     branches-ignore: [release, updates]
-    paths: ["Orchid/**", "OrchidUITests/**", "Tools/**", "Config/**", "Orchid.xcodeproj/**", ".github/workflows/build.yml"]
+    paths: ["Orchid/**", "OrchidUITests/**", "Tools/**", "Config/**", "Packages/**", "Orchid.xcodeproj/**", ".github/workflows/build.yml"]
 concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
@@ -49,6 +50,13 @@ jobs:
           for f in ~/Library/Logs/DiagnosticReports/Orchid*.ips; do [ -f "$f" ] && python3 Tools/crash.py "$f"; done
           [ ${{ matrix.part }} != try ] || { echo "Only a try: R=$R"; exit 1; }
           exit $R
+      - name: Hearing
+        if: always() && inputs.hear != ''
+        run: |
+          say -o /tmp/h.aiff "Remind me to finish the research report by quarter to three on Thursday. Then I have a call at two fifteen, thirty minutes of practice, and the board meeting at five. Everything after that can wait until the weekend, except the email to the registrar, which is due tomorrow."
+          afconvert -f WAVE -d LEI16@16000 -c 1 /tmp/h.aiff /tmp/h.wav
+          cd Packages/Hearing && swift build -c release --product hear 2>&1 | tail -5
+          for i in 1 2; do .build/release/hear /tmp/ears /tmp/h.wav; done; du -sh /tmp/ears
       - name: Pictures
         if: always()
         run: |

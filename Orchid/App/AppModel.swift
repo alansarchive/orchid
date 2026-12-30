@@ -139,7 +139,7 @@ final class AppModel {
         if m != minute { minute = m; weekGrid?.moveNow(); dayGrid?.moveNow() }
         refresh(after: 180)
         updater.check()
-        orion.rest(open: chatShown)
+        orion.rest(open: chatShown); orion.dictation.rest()
         if chatShown || place == .context { memory.sync(after: 120) }
         if t != today { today = t; revision += 1 }
     }
@@ -826,6 +826,7 @@ final class AppModel {
         if NSApp.keyWindow?.firstResponder is NSText {
             // Esc leaves the chat, also while you're typing in it.
             if event.keyCode == 53, chatShown, orion.typing { closeChat(); return true }
+            if orion.typing, event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command, event.charactersIgnoringModifiers?.lowercased() == "d" { if !event.isARepeat { orion.dictation.press(self) }; return true }
             // Pictures and files go with the message.
             if orion.typing, event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command, event.charactersIgnoringModifiers?.lowercased() == "v" { return orion.paste() }
             return false
@@ -874,11 +875,11 @@ final class AppModel {
             case "]": moveBack(1); return true
             case "w": backMonth = false; backOff = 0; return true
             case "m": backMonth = true; backOff = 0; return true
-            case "1", "2", "3", "4", "t", "r", "c", "?": break
+            case "1", "2", "3", "4", "t", "r", "c", "d", "?": break
             default: return false
             }
         }
-        if place == .ahead || place == .context, !["1", "2", "3", "4", "t", "r", "c", "?"].contains(key) { return false }
+        if place == .ahead || place == .context, !["1", "2", "3", "4", "t", "r", "c", "d", "?"].contains(key) { return false }
         switch key {
         case "1": openBack()
         case "2": place = .now
@@ -894,6 +895,7 @@ final class AppModel {
         case "m": show(.month)
         case "s": toggleTasks()
         case "c": openChat()
+        case "d": if !event.isARepeat { openChat(); orion.dictation.press(self) }
         case "r": refreshes += 1; reload()
         case "[": page(-1)
         case "]": page(1)
