@@ -61,6 +61,7 @@ final class AppModel {
     let updater = Updater()
     let orion = Orion()
     let memory = Memory()
+    let beeper = Beeper()
     @ObservationIgnored private var craftRead = Date.distantPast
     /// Tasks on their way to Craft. What Craft says about them has to wait.
     @ObservationIgnored private var sending: [String: Int] = [:]

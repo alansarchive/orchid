@@ -222,7 +222,7 @@ final class Dictation {
         var out: [Orion.Saved] = []
         for f in Self.changes(was, text).prefix(5) {
             let fact = "Dictation heard \u{201c}\(f.heard)\u{201d}, meant \u{201c}\(f.right)\u{201d}."
-            guard !have.contains(fact.lowercased()), f.right.split(separator: " ").contains(where: { Self.isRare(String($0)) }), Memory.refuses(fact) == nil else { continue }
+            guard !have.contains(fact.lowercased()), f.right.split(separator: " ").contains(where: { Self.isRare(String($0)) || Self.isName(String($0), in: text) }), Memory.refuses(fact) == nil else { continue }
             let line = Memory.made(fact, source: "you")
             m.memory.change(.add(Self.note, line: line, title: "Words", about: "Names and words dictation got wrong, and the right ones."))
             out.append(Orion.Saved(note: Self.note, raw: line, text: fact))
@@ -230,6 +230,10 @@ final class Dictation {
         return out
     }
     private static func learned(_ m: AppModel) -> [String] { m.memory.note(note)?.lines.map(\.text).suffix(200).map { OrionHands.safe($0) } ?? [] }
+    /// A capital in the middle of a sentence.
+    nonisolated static func isName(_ w: String, in text: String) -> Bool {
+        w.count > 1 && w.first?.isUppercase == true && text.range(of: "[\\p{L}\\p{N},;:]\\s+" + NSRegularExpression.escapedPattern(for: w) + "(?![\\p{L}\\p{N}])", options: .regularExpression) != nil
+    }
     private static func isRare(_ w: String) -> Bool {
         if w.filter(\.isUppercase).count > 1 { return true }
         return NSSpellChecker.shared.checkSpelling(of: w.lowercased(), startingAt: 0).location != NSNotFound

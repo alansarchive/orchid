@@ -155,7 +155,13 @@ final class OrchidUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading group'")).firstMatch.click(); usleep(500_000); shot("39-context-note")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Files'")).firstMatch.click(); usleep(500_000); shot("39-context-files")
         XCTAssertTrue(words("Lake plan.md").exists)
+        // A chat that's turned off stays out of everything Orion can read.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chats'")).firstMatch.click(); sleep(1)
+        let landlord = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Orion can read Landlord'")).firstMatch
+        XCTAssertTrue(landlord.waitForExistence(timeout: 3)); landlord.click(); usleep(500_000); shot("39-context-chats")
         app.typeKey("c", modifierFlags: []); sleep(1); shot("39-context-and-chat")
+        app.typeText("Who wrote about the walk?"); app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(words("Maya asked to move the walk").waitForExistence(timeout: 15), "it reads Beeper, but not the chat that's off"); shot("39-beeper")
         app.typeKey(.escape, modifierFlags: []); sleep(1); app.typeKey("2", modifierFlags: []); app.typeKey("s", modifierFlags: .command); sleep(1); shot("36-no-sidebar")
         app.typeKey("c", modifierFlags: []); sleep(1); shot("36-chat-brings-sidebar")
     }

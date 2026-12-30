@@ -27,6 +27,8 @@ extension AppModel {
 struct OrionPanel: View {
     let model: AppModel
     @FocusState private var typing: Bool
+    @State private var place = ScrollPosition(edge: .bottom)
+    @State private var follow = true
     /// The oldest ones only show when you ask for them.
     @State private var all = false
     /// What you're looking for in earlier chats, while you are.
@@ -48,9 +50,9 @@ struct OrionPanel: View {
         .onChange(of: typing) { orion.typing = typing }
         .onChange(of: orion.focus, initial: true) {
             // Its field may only just be there.
-            Task { for wait in [30, 250] { try? await Task.sleep(for: .milliseconds(wait)); if model.chatShown { typing = true } } }
+            Task { for wait in [30, 250] { try? await Task.sleep(for: .milliseconds(wait)); if model.chatShown { type() } } }
         }
-        .onChange(of: orion.chat.id) { all = false; looking = nil }
+        .onChange(of: orion.chat.id) { all = false; looking = nil; follow = true }
         .dropDestination(for: URL.self) { urls, _ in orion.attach(urls.filter(\.isFileURL)); return true } isTargeted: { over = $0 }
         .overlay {
             if over {
@@ -120,6 +122,17 @@ struct OrionPanel: View {
         p.begin { r in if r == .OK { orion.attach(p.urls) } }
     }
 
+    /// The cursor goes to the end. The Mac would select everything, and the next key would wipe it.
+    private func type() {
+        let was = typing
+        typing = true
+        Task {
+            if !was { try? await Task.sleep(for: .milliseconds(30)) }
+            if typing, let e = NSApp.keyWindow?.firstResponder as? NSTextView, e.isFieldEditor, e.string == orion.typed { e.setSelectedRange(NSRange(location: (e.string as NSString).length, length: 0)) }
+        }
+    }
+    private struct Spot: Equatable { var size: CGFloat, room: CGFloat, y: CGFloat; var end: Bool { y + room >= size - 12 } }
+
     private var talk: some View {
         let list = orion.chat.messages, from = all ? 0 : max(0, list.count - most)
         return ScrollView {
@@ -136,6 +149,12 @@ struct OrionPanel: View {
             .padding(.horizontal, 14).padding(.vertical, 10)
         }
         .defaultScrollAnchor(.bottom).defaultScrollAnchor(.top, for: .alignment)
+        // It stays at the newest line while answers come in and the field below grows and shrinks, until you scroll up.
+        .scrollPosition($place)
+        .onScrollGeometryChange(for: Spot.self) { Spot(size: $0.contentSize.height, room: $0.containerSize.height, y: $0.contentOffset.y) } action: { was, now in
+            if was.size == now.size, was.room == now.room { follow = now.end } else if follow, !now.end { place.scrollTo(edge: .bottom) }
+        }
+        .onChange(of: list.last?.id) { if list.last?.mine == true { follow = true; place.scrollTo(edge: .bottom) } }
         .id(orion.chat.id)
     }
 
@@ -154,9 +173,9 @@ struct OrionPanel: View {
         HStack(alignment: .bottom, spacing: 6) {
             PillButton(symbol: "paperclip", help: "Attach files") { pick() }.padding(.bottom, 3)
             TextField("Ask \(Orion.name)", text: Bindable(orion).typed, axis: .vertical).textFieldStyle(.plain).lineLimit(1...8).focused($typing)
-                .onSubmit { if orion.dictation.on { orion.dictation.stop() } else { orion.send(model) }; typing = true }
+                .onSubmit { if orion.dictation.on { orion.dictation.stop() } else { orion.send(model) }; type() }
                 .padding(.vertical, 8).accessibilityLabel("Message to \(Orion.name)")
-            MicButton(dictation: orion.dictation) { orion.dictation.press(model); typing = true }.padding(.bottom, 5)
+            MicButton(dictation: orion.dictation) { orion.dictation.press(model); type() }.padding(.bottom, 5)
             let ready = orion.busy || !orion.attached.isEmpty || !orion.typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             Button { orion.busy ? orion.stop() : orion.send(model) } label: {
                 Image(systemName: orion.busy ? "stop.fill" : "arrow.up").font(.system(size: orion.busy ? 10 : 13, weight: .bold)).foregroundStyle(ready ? Color.darkInk : Color.mute)

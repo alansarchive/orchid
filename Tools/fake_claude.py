@@ -37,7 +37,7 @@ while line := sys.stdin.readline():
         continue
     if m["type"] == "control_request" and m["request"]["subtype"] == "initialize":
         rpc("initialize", {"protocolVersion": "2025-11-25"}, 1)
-        if len(rpc("tools/list", {}, 2)["tools"]) != 12: bad.append("tools")
+        if len(rpc("tools/list", {}, 2)["tools"]) != 15: bad.append("tools")
         continue
     if m["type"] == "control_request":
         out({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": "s1"}); continue
@@ -70,6 +70,12 @@ while line := sys.stdin.readline():
         out_, refused = tool("save_file", {"name": "../out.md", "text": "x"})
         listed, no2 = tool("list_files", {})
         say("That's a small picture. I saved a plan." if len(parts) == 2 and parts[1]["type"] == "image" and not no and refused and "Lake plan.md" in listed else "WRONG " + got + out_ + listed); continue
+    if ask.startswith("Who wrote"):
+        found, no = tool("beeper_search", {"words": "walk"})
+        all_, no2 = tool("beeper_chats", {})
+        maya, no3 = tool("beeper_read", {"chat": "!a"})
+        kept, refused = tool("beeper_read", {"chat": "!c"})
+        say("Maya asked to move the walk." if not (no or no2 or no3) and refused and "Maya" in found and "nine" in maya and "Reading group" in all_ and "Friday" not in found + all_ and "Landlord" not in found + all_ else "WRONG " + found + all_ + maya + kept); continue
     if ask.startswith("Tick"):
         got, no = tool("tick_task", {"id": re.search(r"\[(t\w+)\] Email the registrar", said)[1]})
         say("Done, that one is ticked." if not no and "accepted, done" in said else "WRONG " + got); continue

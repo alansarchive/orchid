@@ -6,7 +6,7 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
-            Tab("Accounts", systemImage: "person.crop.circle") { AccountsView(accounts: model.accounts, people: model.people, craft: model.craft) }
+            Tab("Accounts", systemImage: "person.crop.circle") { AccountsView(accounts: model.accounts, people: model.people, craft: model.craft, beeper: model.beeper) }
             Tab("Calendars", systemImage: "calendar") {
                 Form {
                     Section {
@@ -39,6 +39,9 @@ struct AccountsView: View {
     @Bindable var accounts: GoogleAccounts
     let people: People
     let craft: Craft
+    let beeper: Beeper
+    @State private var beeperKey = ""
+    private func connectBeeper() { guard !beeperKey.isEmpty, !beeper.checking else { return }; Task { if await beeper.connect(beeperKey) { beeperKey = "" } } }
     @State private var craftLink = ""
     @State private var craftKey = ""
     @State private var connecting = false
@@ -93,6 +96,17 @@ struct AccountsView: View {
             } header: { Text("Craft") } footer: {
                 if let p = craft.problem { Text(p).foregroundStyle(.red) }
                 else { Text("Orchid only ticks tasks, sets their time, day and deadline, and drops them, when you do that here. The key stays in this Mac's keychain.") }
+            }
+            Section {
+                if beeper.ready {
+                    HStack { Text("Orion can read your chats"); Spacer(); Button("Disconnect") { beeper.disconnect() } }
+                } else {
+                    SecureField("Access token", text: $beeperKey).onSubmit(connectBeeper)
+                    HStack { Button("Connect", action: connectBeeper).disabled(beeperKey.isEmpty || beeper.checking); if beeper.checking { ProgressView().controlSize(.small) } }
+                }
+            } header: { Text("Beeper") } footer: {
+                if let p = beeper.problem { Text(p).foregroundStyle(.red) }
+                else { Text(beeper.ready ? "Reading only. To keep a chat from Orion, turn it off on the Context page, under Chats." : "In Beeper, open Settings, then Integrations, and click + next to Approved connections. Leave sensitive actions off, so it can only read. The token stays in this Mac's keychain.") }
             }
         }
         .formStyle(.grouped)

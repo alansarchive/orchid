@@ -5,7 +5,7 @@ struct ContextPage: View {
     let model: AppModel
     @State private var open = Memory.rules
     @State private var files: [OrionFiles.File] = []
-    private static let fileName = "*files"
+    private static let fileName = "*files", chatName = "*chats"
     @State private var words = ""
     @State private var new = ""
     @State private var erasing = false
@@ -22,7 +22,7 @@ struct ContextPage: View {
                     VStack(alignment: .leading, spacing: 0) {
                         if memory.gone != nil { HStack(spacing: 4) { Text("Forgotten.").foregroundStyle(Color.mute); PillButton("Put it back") { memory.putBack() } }.padding(.bottom, 8) }
                         if let p = memory.problem { Text(p).foregroundStyle(Color(hex: "#ffd166")).padding(.bottom, 12) }
-                        if !words.trimmingCharacters(in: .whitespaces).isEmpty { results } else if open == Self.fileName { fileList } else if let n = memory.note(open) ?? memory.notes.first { page(n, wide: wide) } else { nothing }
+                        if !words.trimmingCharacters(in: .whitespaces).isEmpty { results } else if open == Self.fileName { fileList } else if open == Self.chatName { chatList } else if let n = memory.note(open) ?? memory.notes.first { page(n, wide: wide) } else { nothing }
                     }
                     .frame(maxWidth: 720, alignment: .leading)
                     .padding(EdgeInsets(top: 16, leading: 24, bottom: 40, trailing: 24)).frame(maxWidth: .infinity, alignment: .leading)
@@ -55,7 +55,7 @@ struct ContextPage: View {
             Spacer(minLength: 0)
             HStack(spacing: 2) {
                 if !wide {
-                    Menu { ForEach(memory.notes) { n in Button(n.title) { go(n.name) } }; Divider(); Button("Files") { go(Self.fileName) } } label: { Text(open == Self.fileName ? "Files" : memory.note(open)?.title ?? "Notes").font(Theme.text(13.5)).padding(.horizontal, 10).frame(height: 30).contentShape(.capsule) }
+                    Menu { ForEach(memory.notes) { n in Button(n.title) { go(n.name) } }; Divider(); Button("Files") { go(Self.fileName) }; if model.beeper.ready { Button("Chats") { go(Self.chatName) } } } label: { Text(open == Self.fileName ? "Files" : open == Self.chatName ? "Chats" : memory.note(open)?.title ?? "Notes").font(Theme.text(13.5)).padding(.horizontal, 10).frame(height: 30).contentShape(.capsule) }
                         .menuStyle(.button).buttonStyle(.plain).fixedSize()
                 }
                 HStack(spacing: 5) {
@@ -73,7 +73,7 @@ struct ContextPage: View {
         }
         .padding(EdgeInsets(top: 10, leading: 24, bottom: 8, trailing: 10))
     }
-    private func go(_ name: String) { words = ""; new = ""; open = name; if name == Self.fileName { files = OrionFiles.list() } }
+    private func go(_ name: String) { words = ""; new = ""; open = name; if name == Self.fileName { files = OrionFiles.list() }; if name == Self.chatName { Task { await model.beeper.refresh() } } }
 
     private var subjects: some View {
         ScrollView {
@@ -81,6 +81,7 @@ struct ContextPage: View {
                 ForEach(memory.notes) { n in Subject(title: n.title, count: n.lines.count, on: n.name == open && words.isEmpty) { go(n.name) } }
                 Rectangle().fill(Color.line).frame(height: 1).padding(.vertical, 8).padding(.horizontal, 10)
                 Subject(title: "Files", count: files.count, on: open == Self.fileName && words.isEmpty) { go(Self.fileName) }
+                if model.beeper.ready { Subject(title: "Chats", count: model.beeper.chats.isEmpty ? nil : model.beeper.chats.count, on: open == Self.chatName && words.isEmpty) { go(Self.chatName) } }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Connected").font(Theme.text(12.5)).foregroundStyle(Color.mute)
                     ForEach(OrionTools.appNames, id: \.self) { a in
@@ -88,6 +89,9 @@ struct ContextPage: View {
                         HStack(spacing: 7) { Circle().fill(on == true ? Color.sky : Color.mute.opacity(0.35)).frame(width: 6, height: 6); Text(a).font(Theme.text(13)).foregroundStyle(on == true ? .white : Color.mute) }
                             .help(on == true ? "Orion can read \(a)" : on == nil ? "Known once Orion has started" : "Connect \(a) in your Claude account, under Connectors")
                     }
+                    let b = model.beeper.ready
+                    HStack(spacing: 7) { Circle().fill(b ? Color.sky : Color.mute.opacity(0.35)).frame(width: 6, height: 6); Text("Beeper").font(Theme.text(13)).foregroundStyle(b ? .white : Color.mute) }
+                        .help(b ? "Orion can read Beeper while it\u{2019}s open" : "Connect Beeper in Settings, under Accounts")
                 }
                 .padding(.horizontal, 10).padding(.top, 16)
             }
@@ -96,11 +100,11 @@ struct ContextPage: View {
         .scrollIndicators(.never)
     }
     private struct Subject: View {
-        let title: String, count: Int, on: Bool, go: () -> Void
+        let title: String, count: Int?, on: Bool, go: () -> Void
         @State private var over = false
         var body: some View {
             Button(action: go) {
-                HStack { Text(title).font(Theme.text(14, on ? .semibold : .regular)).lineLimit(1); Spacer(minLength: 4); Text("\(count)").font(Theme.text(12)).foregroundStyle(Color.mute).monospacedDigit() }
+                HStack { Text(title).font(Theme.text(14, on ? .semibold : .regular)).lineLimit(1); Spacer(minLength: 4); Text(count.map(String.init) ?? "").font(Theme.text(12)).foregroundStyle(Color.mute).monospacedDigit() }
                     .foregroundStyle(on || over ? .white : Color.mute).padding(.horizontal, 10).frame(height: 32)
                     .background(Color.sky.opacity(on ? 0.16 : over ? 0.08 : 0), in: .rect(cornerRadius: 9)).contentShape(.rect(cornerRadius: 9))
             }
@@ -156,6 +160,25 @@ struct ContextPage: View {
             Text("What you gave Orion and what it made. They\u{2019}re in the Orion folder on your Mac. Drop files here to add them.").foregroundStyle(Color.mute).padding(.top, 2).padding(.bottom, 12)
             if files.isEmpty { Text("Nothing here yet.").foregroundStyle(Color.mute) }
             ForEach(files.prefix(300)) { f in FileRow(file: f) { OrionFiles.trash(f.name); files = OrionFiles.list() } }
+        }
+    }
+    private var chatList: some View {
+        let b = model.beeper, gone = b.off.filter { o in !b.chats.contains { $0.id == o.key } }.map { Beeper.Chat(id: $0.key, title: $0.value, network: "", group: false, unread: 0, last: nil, people: []) }.sorted { $0.title < $1.title }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) { Text("Chats").font(Theme.text(18, .semibold)); if b.checking { ProgressView().controlSize(.small) } }.frame(height: 30)
+            Text("Orion can read these in Beeper, and never writes in them. Turn one off to keep it to yourself.").foregroundStyle(Color.mute).padding(.top, 2).padding(.bottom, 12)
+            if let p = b.problem { Text(p).foregroundStyle(Color(hex: "#ffd166")).padding(.bottom, 12) }
+            ForEach(gone + b.chats) { c in
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(c.title.isEmpty ? "No name" : c.title).lineLimit(1)
+                        Text([c.network, c.last?.formatted(date: .abbreviated, time: .omitted) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.text(12)).foregroundStyle(Color.mute)
+                    }
+                    Spacer(minLength: 0)
+                    Toggle("Orion can read \(c.title)", isOn: Binding(get: { b.off[c.id] == nil }, set: { b.turn(c, on: $0) })).labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Color.sky)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7)
+            }
         }
     }
     private struct FileRow: View {

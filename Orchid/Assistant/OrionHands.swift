@@ -6,7 +6,7 @@ import CryptoKit
 @MainActor
 enum OrionHands {
     nonisolated static let server = "orchid"
-    nonisolated static let names = ["look_up_calendar", "look_up_tasks", "propose_changes", "tick_task", "read_memory", "search_memory", "save_memory", "change_memory", "list_files", "read_file", "save_file", "search_chats"]
+    nonisolated static let names = ["look_up_calendar", "look_up_tasks", "propose_changes", "tick_task", "read_memory", "search_memory", "save_memory", "change_memory", "list_files", "read_file", "save_file", "search_chats", "beeper_chats", "beeper_read", "beeper_search"]
 
     nonisolated static var tools: [[String: Any]] {
         func text(_ s: String) -> [String: Any] { ["type": "string", "description": s] }
@@ -53,6 +53,12 @@ enum OrionHands {
             tool("save_file", "Writes a text file into that folder, for something worth keeping, like a plan, a summary or a list. It shows in the chat to open. One with the same name is replaced, and the old one goes to the Trash.",
                  object(["name": text("A plain, clear name that ends in .md, .txt or .csv."), "text": text("Everything in the file.")], ["name", "text"]), reads: false),
             tool("search_chats", "Finds earlier chats with the user by words said in them.", object(["words": text("A few words")], ["words"]), reads: true),
+            tool("beeper_chats", "Lists the user's message chats from Beeper (texts, WhatsApp and the rest), the latest first, with their ids. Chats the user turned off aren't there.",
+                 object(["words": text("Only chats with this in their name or a person's name."), "unread": ["type": "boolean", "description": "Only ones with unread messages."], "since": text("Only ones with something new since that day, 2027-01-05.")], []), reads: true),
+            tool("beeper_read", "Reads one of those chats, the newest messages, oldest first.",
+                 object(["chat": text("The chat's id, as listed."), "count": ["type": "integer", "description": "How many messages, at most 200. 40 when left out."], "before": text("To go further back: the place the last read gave.")], ["chat"]), reads: true),
+            tool("beeper_search", "Finds messages in Beeper by the exact words in them, not by meaning. One or two words work best.",
+                 object(["words": text("One or two words"), "chat": text("Only in this chat, by its id."), "from": text("From this day, 2027-01-05"), "to": text("To this day, that day included"), "mine": ["type": "boolean", "description": "True for only what the user wrote, false for only what others wrote."]], ["words"]), reads: true),
         ]
     }
 
@@ -96,9 +102,33 @@ enum OrionHands {
                 m.orion.made(n)
                 return ("Saved as \(n). The user sees it under your answer and can open it there.", false)
             case "search_chats": return (chats(a["words"] as? String ?? "", m), false)
+            case "beeper_chats", "beeper_read", "beeper_search":
+                guard m.beeper.ready else { return ("Beeper isn't connected. The user can connect it in Orchid's Settings, under Accounts.", true) }
+                return (try await messages(name, a, m), false)
             default: return ("There's no tool called that.", true)
             }
         } catch { return (error.localizedDescription, true) }
+    }
+
+    private static func messages(_ name: String, _ a: [String: Any], _ m: AppModel) async throws -> String {
+        func when(_ d: Date?) -> String { d?.formatted(date: .abbreviated, time: .shortened) ?? "" }
+        func day(_ k: String, end: Bool = false) throws -> Date? {
+            guard let s = a[k] as? String, !s.isEmpty else { return nil }
+            guard let d = date(s) else { throw CalendarProblem("Give days as 2027-01-05.") }
+            return end ? Calendar.current.date(byAdding: .day, value: 1, to: d.date) : d.date
+        }
+        switch name {
+        case "beeper_chats":
+            let l = try await m.beeper.find(a["words"] as? String ?? "", unread: a["unread"] as? Bool ?? false, since: try day("since"), most: 60)
+            return l.isEmpty ? "No chats like that." : l.map { "[\($0.id)] \(safe($0.title, 80)), \(safe($0.network, 30))\($0.group ? " group" : ""), \(when($0.last))\($0.unread > 0 ? ", \($0.unread) unread" : "")" }.joined(separator: "\n")
+        case "beeper_read":
+            let l = try await m.beeper.read(a["chat"] as? String ?? "", before: a["before"] as? String, most: min(200, max(1, a["count"] as? Int ?? 40)))
+            guard let first = l.first else { return "Nothing there." }
+            return tidy(l.map { "\(when($0.at)) \(safe($0.who, 60)): \($0.text.prefix(4000))" }.joined(separator: "\n"), 100_000) + (first.key.isEmpty ? "" : "\nTo go further back, use before: \(first.key)")
+        default:
+            let l = try await m.beeper.search(a["words"] as? String ?? "", chat: a["chat"] as? String, from: try day("from"), to: try day("to", end: true), mine: a["mine"] as? Bool)
+            return l.isEmpty ? "No messages with those exact words." : tidy(l.map { "\(when($0.message.at)) in [\($0.message.chat)] \(safe($0.chat, 80)), \(safe($0.message.who, 60)): \($0.message.text.prefix(1500))" }.joined(separator: "\n"), 60_000)
+        }
     }
 
     private static func chats(_ words: String, _ m: AppModel) -> String {

@@ -31,6 +31,7 @@ enum OrionTools {
 
     /// What it's doing, in words.
     static func words(_ tool: String) -> String {
+        if tool.hasPrefix("mcp__\(OrionHands.server)__beeper") { return "Reading Beeper" }
         if tool.hasPrefix("mcp__\(OrionHands.server)__") { return tool.hasSuffix("calendar") ? "Looking at your calendar" : tool.hasSuffix("tasks") ? "Looking at your tasks" : tool.hasSuffix("changes") ? "Drafting" : tool.hasSuffix("read_memory") || tool.hasSuffix("search_memory") ? "Looking in its notes" : tool.hasSuffix("memory") ? "Writing it down" : tool.hasSuffix("save_file") ? "Writing a file" : tool.contains("file") ? "Looking in its files" : tool.hasSuffix("chats") ? "Looking through earlier chats" : "Ticking it" }
         if tool == "WebSearch" || tool == "web_search" { return "Searching the web" }
         if let a = apps.first(where: { tool.hasPrefix("mcp__claude_ai_\($0.prefix)__") }) { return "Reading \(a.app)" }
