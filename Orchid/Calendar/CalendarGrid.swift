@@ -664,6 +664,8 @@ final class CalendarGrid: NSView {
     private var swipe: Swipe?
     private var swipeLink: CADisplayLink?
     /// The gesture that's going on: not known yet which way it goes, sideways, or up and down, which is the scroll view's.
+    /// For measuring: what the scroll view does with the same events by itself.
+    var plain = false
     private enum Way { case open([NSEvent]), sideways, upright }
     private var way = Way.upright
 
@@ -674,6 +676,7 @@ final class CalendarGrid: NSView {
         guard made || e.window === window, inFront, ready, colW > 0, !Still.on, slide == nil, !resizing else { return false }
         if e.phase == [], e.momentumPhase == [] { return false }
         gestures += 1
+        if made, plain { return false }
         if e.phase.contains(.mayBegin) || e.phase.contains(.began) {
             if !made { guard let root = window?.contentView, let v = root.hitTest(root.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow), v.isDescendant(of: self), !isHiddenOrHasHiddenAncestor else { way = .upright; return false } }
             // Fingers on the trackpad hold the days where they are.
@@ -688,14 +691,16 @@ final class CalendarGrid: NSView {
             return false
         case .open(let held):
             let all = held + [e], x = all.reduce(0) { $0 + abs($1.scrollingDeltaX) }, y = all.reduce(0) { $0 + abs($1.scrollingDeltaY) }
-            if x + y < 3, all.count < 4, !e.phase.contains(.ended), !e.phase.contains(.cancelled) { way = .open(all); return true }
+            if x + y < 2 || (x == y && x + y < 6), all.count < 4, !e.phase.contains(.ended), !e.phase.contains(.cancelled) { way = .open(all); return true }
             if x > y {
                 way = .sideways
                 all.forEach(follow)
             } else {
                 way = .upright
                 if swipe != nil { release(0) }
-                all.forEach { scroll.scrollWheel(with: $0) }
+                // Up and down is the scroll view's own, with this event going its usual way. Only what was held back is handed over.
+                held.forEach { scroll.scrollWheel(with: $0) }
+                return false
             }
             return true
         case .sideways: follow(e); return true

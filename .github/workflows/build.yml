@@ -5,7 +5,7 @@ on:
     # A few tests again and again on one Mac. Such a run never counts as passed, so it can't be released.
     inputs:
       only: { description: "Only these tests, split by spaces", default: "" }
-      times: { description: "How often", default: "5" }
+      times: { description: "How often, at least 2", default: "2" }
 concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
 jobs:

@@ -123,7 +123,8 @@ final class Bench: NSObject {
         }
         // A real swipe: fingers for a tenth of a second, then coming to rest. Also one that's caught halfway by the next.
         // The moves of the last measurement have to be over, or they would mix in.
-        try? await Task.sleep(for: .milliseconds(1500))
+        var before = CGFloat.infinity
+        while let x = model.weekGrid?.across, x != before { before = x; try? await Task.sleep(for: .milliseconds(400)) }
         if let grid = model.weekGrid {
             for (name, by, again) in [("soft", CGFloat(5), false), ("usual", 14, false), ("hard", -30, false), ("caught", 16, true)] {
                 var way: [CGFloat] = [], ended = false
@@ -154,8 +155,9 @@ final class Bench: NSObject {
                 if let n = NSEvent(cgEvent: e) { NSApp.postEvent(n, atStart: false); if phase == 1 { print("BENCH event in \(n.window == nil ? "no" : "the") window at \(n.locationInWindow)") } }
                 try? await Task.sleep(for: .milliseconds(8))
             }
-            for (name, x, y) in [("sideways", -12, 0), ("back", 12, 0), ("up and down", 1, -9), ("sideways, a little askew", -12, 4)] {
+            for (name, x, y) in [("sideways", -12, 0), ("back", 12, 0), ("up and down", 1, -9), ("up and down, the scroll view alone", 1, -9), ("sideways, a little askew", -12, 4)] {
                 let was = (grid.across, grid.hours), seen = grid.gestures
+                grid.plain = name.hasSuffix("alone"); defer { grid.plain = false }
                 for i in 0..<14 { await send(x, y, i == 0 ? 1 : 2) }
                 await send(0, 0, 4)
                 for i in 0..<12 { await send(x * 3 / 4, y * 3 / 4, 0, i == 0 ? 1 : 2) }
