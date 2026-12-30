@@ -14,7 +14,7 @@ final class Orion {
         /// What it wrote down, or took away, with this answer.
         var saved: [Saved]?
     }
-    struct Saved: Codable, Hashable { var note: String, raw: String?, text: String, old: String? }
+    struct Saved: Codable, Hashable { var note: String, raw: String?, text: String, old: String? = nil }
     struct Chat: Codable, Identifiable, Hashable {
         var id = UUID(), session: String?, started = Date(), messages: [Message] = []
         var title: String { messages.first { $0.mine }.map { String($0.text.prefix(60)).replacingOccurrences(of: "\n", with: " ") } ?? "New chat" }

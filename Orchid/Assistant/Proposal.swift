@@ -8,7 +8,7 @@ struct Proposal: Codable, Identifiable, Hashable {
     enum State: String, Codable { case waiting, doing, done, no, failed, undone }
     enum Outcome { case done(note: String?), waiting, failed(String) }
 
-    var id = UUID(), kind: Kind, state = State.waiting, note: String?
+    var id = UUID(), kind: Kind, state = State.waiting, note: String? = nil
     var title: String
 
     /// The event or task it's about, and how that was when this was drafted. If it's different by the time you say yes, nothing is changed.
