@@ -25,10 +25,11 @@ final class OrchidUITests: XCTestCase {
     func test4Fields() {
         func fresh() { launch(tasks: false, ["-state", "details"]); sleep(3) }
         func reads(_ name: String) { for f in ["Starts at", "Ends at"] { print("FIELD \(name) \(f): \(app.textFields[f].exists ? "\(app.textFields[f].value ?? "")" : "gone")") } }
+        fresh()
         let starts = app.textFields["Starts at"]
         func type(_ t: String) { starts.click(); app.typeKey("a", modifierFlags: .command); app.typeText(t) }
         func meeting(_ name: String) { for e in app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Meeting 1 about'")).allElementsBoundByIndex.prefix(4) { print("BLOCK \(name): \(e.label) \(e.frame)") } }
-        fresh(); meeting("before"); type("1320"); app.typeKey(.return, modifierFlags: []); sleep(1); reads("return"); shot("e-1-return"); app.buttons["Save"].firstMatch.click(); sleep(2); meeting("return, saved"); shot("e-2-return-saved")
+        meeting("before"); type("1320"); app.typeKey(.return, modifierFlags: []); sleep(1); reads("return"); shot("e-1-return"); app.buttons["Save"].firstMatch.click(); sleep(2); meeting("return, saved"); shot("e-2-return-saved")
         fresh(); type("1320"); app.buttons["Save"].firstMatch.click(); sleep(2); meeting("saved at once"); shot("e-3-saved-at-once")
         fresh(); type("1320"); app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.29)).click(); sleep(2); reads("clicked away"); meeting("clicked away"); shot("e-4-clicked-away")
         fresh(); type("1320"); app.typeKey(.tab, modifierFlags: []); sleep(1); reads("tab"); shot("e-5-tab")

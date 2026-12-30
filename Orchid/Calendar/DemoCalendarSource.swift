@@ -22,6 +22,7 @@ final class DemoCalendarSource: CalendarSource {
         add("a", 0, 840, 900, "Dentist"); add("b", 1, 780, 870, "Design review"); add("b", 1, 810, 900, "Budget call")
         add("a", 2, 1140, 1260, "Dinner with a friend"); add("b", 3, 600, 840, "Team working session"); add("a", 4, 900, 960, "Haircut")
         add("a", 5, 1320, 1530, "Concert"); add("a", 6, 660, 675, "Quick call")
+        if ProcessInfo.processInfo.arguments.contains("-busy") { for d in 0..<7 { add("a", d, 280, 340, "Early flight") } }
         // Full days, for measuring.
         if ProcessInfo.processInfo.arguments.contains("-busy") {
             for d in -70..<120 { for i in 0..<10 { let a = 510 + i * 75; add(i % 2 == 0 ? "a" : "b", d, a, a + (i % 3 == 0 ? 110 : 60), "Meeting \(i + 1) about a longer subject") } }
