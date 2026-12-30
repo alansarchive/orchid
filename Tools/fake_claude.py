@@ -28,7 +28,7 @@ while line := sys.stdin.readline():
     m = json.loads(line)
     if m["type"] == "control_request" and m["request"]["subtype"] == "initialize":
         rpc("initialize", {"protocolVersion": "2025-11-25"}, 1)
-        if len(rpc("tools/list", {}, 2)["tools"]) != 8: bad.append("tools")
+        if len(rpc("tools/list", {}, 2)["tools"]) != 12: bad.append("tools")
         continue
     if m["type"] == "control_request":
         out({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": "s1"}); continue
@@ -54,6 +54,12 @@ while line := sys.stdin.readline():
         key, refused = tool("save_memory", {"note": "rules", "fact": "The password is hunter22"})
         note, no2 = tool("read_memory", {"notes": ["reading-group"]})
         say("I wrote that down." if not no and refused and "Darkness" in note and "Leave the evenings free" in said else "WRONG " + got + key + note); continue
+    if ask.startswith("Read this"):
+        parts = m["message"]["content"]
+        got, no = tool("save_file", {"name": "Lake plan.md", "text": "# Lake\n"})
+        out_, refused = tool("save_file", {"name": "../out.md", "text": "x"})
+        listed, no2 = tool("list_files", {})
+        say("That's a small picture. I saved a plan." if len(parts) == 2 and parts[1]["type"] == "image" and not no and refused and "Lake plan.md" in listed else "WRONG " + got + out_ + listed); continue
     if ask.startswith("Tick"):
         got, no = tool("tick_task", {"id": re.search(r"\[(t\w+)\] Email the registrar", said)[1]})
         say("Done, that one is ticked." if not no and "accepted, done" in said else "WRONG " + got); continue

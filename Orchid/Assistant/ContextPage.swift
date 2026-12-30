@@ -4,6 +4,8 @@ import SwiftUI
 struct ContextPage: View {
     let model: AppModel
     @State private var open = Memory.rules
+    @State private var files: [OrionFiles.File] = []
+    private static let fileName = "*files"
     @State private var words = ""
     @State private var new = ""
     @State private var erasing = false
@@ -20,7 +22,7 @@ struct ContextPage: View {
                     VStack(alignment: .leading, spacing: 0) {
                         if memory.gone != nil { HStack(spacing: 4) { Text("Forgotten.").foregroundStyle(Color.mute); PillButton("Put it back") { memory.putBack() } }.padding(.bottom, 8) }
                         if let p = memory.problem { Text(p).foregroundStyle(Color(hex: "#ffd166")).padding(.bottom, 12) }
-                        if !words.trimmingCharacters(in: .whitespaces).isEmpty { results } else if let n = memory.note(open) ?? memory.notes.first { page(n, wide: wide) } else { nothing }
+                        if !words.trimmingCharacters(in: .whitespaces).isEmpty { results } else if open == Self.fileName { fileList } else if let n = memory.note(open) ?? memory.notes.first { page(n, wide: wide) } else { nothing }
                     }
                     .frame(maxWidth: 720, alignment: .leading)
                     .padding(EdgeInsets(top: 16, leading: 24, bottom: 40, trailing: 24)).frame(maxWidth: .infinity, alignment: .leading)
@@ -33,7 +35,11 @@ struct ContextPage: View {
         .background(Color(nsColor: Theme.window))
         .clipShape(.rect(cornerRadius: Theme.radius))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Color.line).allowsHitTesting(false))
-        .onAppear { memory.start(model.craft); memory.sync(after: 20) }
+        .dropDestination(for: URL.self) { urls, _ in
+            for u in urls where u.isFileURL { do { _ = try OrionFiles.add(u) } catch { memory.problem = error.localizedDescription } }
+            files = OrionFiles.list(); go(Self.fileName); return true
+        }
+        .onAppear { files = OrionFiles.list(); memory.start(model.craft); memory.sync(after: 20) }
         .confirmationDialog("Erase the notes\u{2019} history?", isPresented: $erasing) {
             Button("Erase it for good", role: .destructive) { memory.eraseHistory() }
             Button("Cancel", role: .cancel) {}
@@ -49,7 +55,7 @@ struct ContextPage: View {
             Spacer(minLength: 0)
             HStack(spacing: 2) {
                 if !wide {
-                    Menu { ForEach(memory.notes) { n in Button(n.title) { go(n.name) } } } label: { Text(memory.note(open)?.title ?? "Notes").font(Theme.text(13.5)).padding(.horizontal, 10).frame(height: 30).contentShape(.capsule) }
+                    Menu { ForEach(memory.notes) { n in Button(n.title) { go(n.name) } }; Divider(); Button("Files") { go(Self.fileName) } } label: { Text(open == Self.fileName ? "Files" : memory.note(open)?.title ?? "Notes").font(Theme.text(13.5)).padding(.horizontal, 10).frame(height: 30).contentShape(.capsule) }
                         .menuStyle(.button).buttonStyle(.plain).fixedSize()
                 }
                 HStack(spacing: 5) {
@@ -67,23 +73,34 @@ struct ContextPage: View {
         }
         .padding(EdgeInsets(top: 10, leading: 24, bottom: 8, trailing: 10))
     }
-    private func go(_ name: String) { words = ""; new = ""; open = name }
+    private func go(_ name: String) { words = ""; new = ""; open = name; if name == Self.fileName { files = OrionFiles.list() } }
 
     private var subjects: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(memory.notes) { n in Subject(note: n, on: n.name == open && words.isEmpty) { go(n.name) } }
+                ForEach(memory.notes) { n in Subject(title: n.title, count: n.lines.count, on: n.name == open && words.isEmpty) { go(n.name) } }
+                Rectangle().fill(Color.line).frame(height: 1).padding(.vertical, 8).padding(.horizontal, 10)
+                Subject(title: "Files", count: files.count, on: open == Self.fileName && words.isEmpty) { go(Self.fileName) }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Connected").font(Theme.text(12.5)).foregroundStyle(Color.mute)
+                    ForEach(OrionTools.appNames, id: \.self) { a in
+                        let on = model.orion.apps?.contains(a)
+                        HStack(spacing: 7) { Circle().fill(on == true ? Color.sky : Color.mute.opacity(0.35)).frame(width: 6, height: 6); Text(a).font(Theme.text(13)).foregroundStyle(on == true ? .white : Color.mute) }
+                            .help(on == true ? "Orion can read \(a)" : on == nil ? "Known once Orion has started" : "Connect \(a) in your Claude account, under Connectors")
+                    }
+                }
+                .padding(.horizontal, 10).padding(.top, 16)
             }
             .padding(.horizontal, 10).padding(.vertical, 12)
         }
         .scrollIndicators(.never)
     }
     private struct Subject: View {
-        let note: Memory.Note, on: Bool, go: () -> Void
+        let title: String, count: Int, on: Bool, go: () -> Void
         @State private var over = false
         var body: some View {
             Button(action: go) {
-                HStack { Text(note.title).font(Theme.text(14, on ? .semibold : .regular)).lineLimit(1); Spacer(minLength: 4); Text("\(note.lines.count)").font(Theme.text(12)).foregroundStyle(Color.mute).monospacedDigit() }
+                HStack { Text(title).font(Theme.text(14, on ? .semibold : .regular)).lineLimit(1); Spacer(minLength: 4); Text("\(count)").font(Theme.text(12)).foregroundStyle(Color.mute).monospacedDigit() }
                     .foregroundStyle(on || over ? .white : Color.mute).padding(.horizontal, 10).frame(height: 32)
                     .background(Color.sky.opacity(on ? 0.16 : over ? 0.08 : 0), in: .rect(cornerRadius: 9)).contentShape(.rect(cornerRadius: 9))
             }
@@ -131,6 +148,32 @@ struct ContextPage: View {
                 if i == 0 || found[i - 1].note.name != f.note.name { Button(f.note.title) { go(f.note.name) }.buttonStyle(.plain).font(Theme.text(13)).foregroundStyle(Color.sky).padding(EdgeInsets(top: i == 0 ? 0 : 16, leading: 0, bottom: 4, trailing: 0)) }
                 FactRow(memory: memory, note: f.note.name, line: f.line)
             }
+        }
+    }
+    private var fileList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Files").font(Theme.text(18, .semibold))
+            Text("What you gave Orion and what it made. They\u{2019}re in the Orion folder on your Mac. Drop files here to add them.").foregroundStyle(Color.mute).padding(.top, 2).padding(.bottom, 12)
+            if files.isEmpty { Text("Nothing here yet.").foregroundStyle(Color.mute) }
+            ForEach(files.prefix(300)) { f in FileRow(file: f) { OrionFiles.trash(f.name); files = OrionFiles.list() } }
+        }
+    }
+    private struct FileRow: View {
+        let file: OrionFiles.File, trash: () -> Void
+        @State private var over = false
+        var body: some View {
+            HStack(spacing: 10) {
+                Image(systemName: OrionFiles.symbol(file.name)).foregroundStyle(Color.sky).frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(file.name).lineLimit(1).truncationMode(.middle)
+                    Text(file.at.formatted(date: .abbreviated, time: .shortened) + " · " + file.size.formatted(.byteCount(style: .file))).font(Theme.text(12)).foregroundStyle(Color.mute)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 0) { PillButton(symbol: "folder", help: "Show in Finder") { OrionFiles.reveal(file.name) }; PillButton(symbol: "trash", help: "Move to the Trash", action: trash) }.opacity(over ? 1 : 0)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(Color.sky.opacity(over ? 0.05 : 0), in: .rect(cornerRadius: 9)).contentShape(.rect)
+            .onHover { over = $0 }.onTapGesture { OrionFiles.open(file.name) }
         }
     }
     private var nothing: some View {

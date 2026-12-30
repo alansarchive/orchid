@@ -97,6 +97,18 @@ final class Memory {
         }
         sync(after: 0)
     }
+    /// Keeps a chat beside the notes, so the project can find it too. Nil takes it away.
+    func keep(chat name: String, _ text: String?) {
+        guard !DemoCalendarSource.isOn else { return }
+        run {
+            await Task.detached {
+                let to = Self.folder.appendingPathComponent("chats", isDirectory: true), f = to.appendingPathComponent(name + ".md")
+                try? FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+                if let text { try? text.write(to: f, atomically: true, encoding: .utf8) } else { try? FileManager.default.removeItem(at: f) }
+            }.value
+        }
+        sync(after: text == nil ? 0 : 60)
+    }
     private static func rule(_ c: Change) -> (old: String?, new: String?)? {
         switch c {
         case .add(rules, let l, _, _): (nil, l)
@@ -147,10 +159,10 @@ final class Memory {
     }
     func sync(after seconds: TimeInterval) {
         guard !DemoCalendarSource.isOn, craft != nil, Date().timeIntervalSince(tried) >= seconds else { return }
-        tried = Date()
+        tried = Date(); pending = true
         run { [weak self] in
             guard let self else { return }
-            syncing = true
+            syncing = true; pending = false
             defer { syncing = false }
             do {
                 if Self.shared { try await Task.detached { try Self.meet() }.value; synced = Date() }
@@ -163,6 +175,13 @@ final class Memory {
             }
         }
     }
+    /// Gets the newest before a question, without making you wait long for it.
+    func fresh() async {
+        sync(after: 15)
+        for _ in 0..<50 where syncing || queued > 0 || pending { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+    /// Asked for, but not begun yet.
+    @ObservationIgnored private var pending = false
     /// Rules the project's chat wrote on the Craft page, which it can do and the repository it can't.
     private func takeRules(_ craft: Craft) async throws {
         let found = try await craft.rules().map { "- " + $0.text }.filter { $0.wholeMatch(of: /- \d{4}-\d{2}-\d{2} \| [^|]+ \| .+/) != nil }

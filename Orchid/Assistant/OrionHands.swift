@@ -6,7 +6,7 @@ import CryptoKit
 @MainActor
 enum OrionHands {
     nonisolated static let server = "orchid"
-    nonisolated static let names = ["look_up_calendar", "look_up_tasks", "propose_changes", "tick_task", "read_memory", "search_memory", "save_memory", "change_memory"]
+    nonisolated static let names = ["look_up_calendar", "look_up_tasks", "propose_changes", "tick_task", "read_memory", "search_memory", "save_memory", "change_memory", "list_files", "read_file", "save_file", "search_chats"]
 
     nonisolated static var tools: [[String: Any]] {
         func text(_ s: String) -> [String: Any] { ["type": "string", "description": s] }
@@ -48,6 +48,11 @@ enum OrionHands {
                          "title": text("Only for a new note: its title."), "about": text("Only for a new note: when to read it, in a few words.")], ["note", "fact"]), reads: false),
             tool("change_memory", "Replaces a line in the shared memory that's no longer right, or takes it away.",
                  object(["note": text("The note's name"), "line": text("The whole line exactly as read_memory shows it."), "fact": text("What it should say now. Empty to take it away.")], ["note", "line", "fact"]), reads: false),
+            tool("list_files", "Lists the files in the user's Orion folder: ones they attached and ones you made.", object([:], []), reads: true),
+            tool("read_file", "Reads the words in one of those files.", object(["name": text("The file's name, as listed.")], ["name"]), reads: true),
+            tool("save_file", "Writes a text file into that folder, for something worth keeping, like a plan, a summary or a list. It shows in the chat to open. One with the same name is replaced, and the old one goes to the Trash.",
+                 object(["name": text("A plain, clear name that ends in .md, .txt or .csv."), "text": text("Everything in the file.")], ["name", "text"]), reads: false),
+            tool("search_chats", "Finds earlier chats with the user by words said in them.", object(["words": text("A few words")], ["words"]), reads: true),
         ]
     }
 
@@ -80,11 +85,30 @@ enum OrionHands {
                 return (found.isEmpty ? "Nothing with all of those words." : tidy(found.prefix(80).map { "\($0.note.name): \($0.line.raw)" }.joined(separator: "\n"), 30_000), false)
             case "save_memory": return (try save(a, m), false)
             case "change_memory": return (try fix(a, m), false)
+            case "list_files":
+                let l = OrionFiles.list()
+                return (l.isEmpty ? "The folder is empty." : l.prefix(300).map { "- \(safe($0.name)), \($0.at.formatted(date: .abbreviated, time: .shortened)), \(max(1, $0.size / 1000)) KB" }.joined(separator: "\n"), false)
+            case "read_file":
+                let n = a["name"] as? String ?? ""
+                return (tidy(try await Task.detached { try OrionFiles.text(n) }.value, 100_000), false)
+            case "save_file":
+                let n = try OrionFiles.save(a["name"] as? String ?? "", a["text"] as? String ?? "")
+                m.orion.made(n)
+                return ("Saved as \(n). The user sees it under your answer and can open it there.", false)
+            case "search_chats": return (chats(a["words"] as? String ?? "", m), false)
             default: return ("There's no tool called that.", true)
             }
         } catch { return (error.localizedDescription, true) }
     }
 
+    private static func chats(_ words: String, _ m: AppModel) -> String {
+        let found = m.orion.search(words).prefix(12)
+        guard !found.isEmpty else { return "No earlier chat has all of those words." }
+        let w = words.lowercased().split(separator: " ").map(String.init)
+        return found.map { c in
+            "\(c.started.formatted(date: .abbreviated, time: .shortened)), \u{201c}\(safe(c.title))\u{201d}:\n" + c.messages.filter { t in w.contains { t.text.lowercased().contains($0) } }.prefix(6).map { "- \($0.mine ? "They" : "You"): " + safe($0.text, 700) }.joined(separator: "\n")
+        }.joined(separator: "\n\n")
+    }
     private static func read(_ a: [String: Any], _ m: AppModel) throws -> String {
         guard let names = a["notes"] as? [String], !names.isEmpty else { throw CalendarProblem("Say which notes.") }
         return names.prefix(12).map { n in m.memory.text(n).map { "\(n):\n" + tidy($0, 40_000) } ?? "\(n): there's no note called that." }.joined(separator: "\n\n")

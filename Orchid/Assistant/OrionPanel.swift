@@ -28,13 +28,16 @@ struct OrionPanel: View {
     @FocusState private var typing: Bool
     /// The oldest ones only show when you ask for them.
     @State private var all = false
+    /// What you're looking for in earlier chats, while you are.
+    @State private var looking: String?
+    @State private var over = false
     private var orion: Orion { model.orion }
     private let most = 40
 
     var body: some View {
         VStack(spacing: 0) {
             head
-            if orion.chat.messages.isEmpty { hello } else { talk }
+            if looking != nil { search } else if orion.chat.messages.isEmpty { hello } else { talk }
             if let p = orion.problem { Text(p).font(Theme.text(13)).foregroundStyle(Color(hex: "#ffb3c6")).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 8) }
             field
         }
@@ -45,7 +48,14 @@ struct OrionPanel: View {
             // Its field may only just be there.
             Task { for wait in [30, 250] { try? await Task.sleep(for: .milliseconds(wait)); if model.chatShown { typing = true } } }
         }
-        .onChange(of: orion.chat.id) { all = false }
+        .onChange(of: orion.chat.id) { all = false; looking = nil }
+        .dropDestination(for: URL.self) { urls, _ in orion.attach(urls.filter(\.isFileURL)); return true } isTargeted: { over = $0 }
+        .overlay {
+            if over {
+                RoundedRectangle(cornerRadius: 14).strokeBorder(Color.sky, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])).background(Color(nsColor: Theme.raised).opacity(0.8), in: .rect(cornerRadius: 14))
+                    .overlay { Text("Drop it here for Orion").font(Theme.text(15, .semibold)) }.padding(8).allowsHitTesting(false)
+            }
+        }
         .environment(\.openURL, OpenURLAction { url in ["https", "http", "mailto"].contains(url.scheme ?? "") ? .systemAction : .discarded })
     }
 
@@ -55,6 +65,8 @@ struct OrionPanel: View {
             Spacer()
             if !orion.chats.isEmpty {
                 Menu {
+                    Button("Search\u{2026}") { looking = "" }
+                    Divider()
                     ForEach(orion.chats.reversed().prefix(30)) { c in
                         Button { orion.switchTo(c) } label: { Text(c.title); Text(c.messages.last?.at.formatted(date: .abbreviated, time: .shortened) ?? "") }
                     }
@@ -77,13 +89,43 @@ struct OrionPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.horizontal, 14).padding(.bottom, 14)
     }
 
+    private var search: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.mute)
+                TextField("Search earlier chats", text: Binding(get: { looking ?? "" }, set: { looking = $0 })).textFieldStyle(.plain).onExitCommand { looking = nil }
+                PillButton(symbol: "xmark", help: "Done") { looking = nil; orion.focus += 1 }
+            }
+            .padding(.leading, 12).padding(.trailing, 4).frame(height: 34).background(Color.sky.opacity(0.08), in: .capsule).padding(.horizontal, 10).padding(.vertical, 8)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(orion.search(looking ?? "").prefix(60)) { c in
+                        Button { looking = nil; orion.switchTo(c) } label: {
+                            VStack(alignment: .leading, spacing: 1) { Text(c.title).lineLimit(2); Text(c.started.formatted(date: .abbreviated, time: .shortened)).font(Theme.text(12)).foregroundStyle(Color.mute) }
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 7).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func pick() {
+        let p = NSOpenPanel()
+        p.allowsMultipleSelection = true; p.canChooseDirectories = false; p.prompt = "Attach"
+        p.begin { r in if r == .OK { orion.attach(p.urls) } }
+    }
+
     private var talk: some View {
         let list = orion.chat.messages, from = all ? 0 : max(0, list.count - most)
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if from > 0 { Button("Show \(from) earlier") { all = true }.buttonStyle(.plain).foregroundStyle(Color.sky).frame(maxWidth: .infinity) }
                 ForEach(list[from...]) { m in
-                    if m.mine || !m.text.isEmpty || m.stopped { MessageView(message: m).equatable() }
+                    if (m.mine && !m.text.isEmpty) || !m.text.isEmpty || m.stopped { MessageView(message: m).equatable() }
+                    if let f = m.files { Chips(names: f, mine: m.mine) }
                     if let s = m.saved { ForEach(Array(s.enumerated()), id: \.offset) { SavedRow(memory: model.memory, saved: $1) { model.openContext() } } }
                     if let d = m.drafts, !d.isEmpty { DraftCard(model: model, list: d, newest: m.id == list.last { $0.drafts?.contains { $0.state == .waiting } == true }?.id) }
                 }
@@ -96,22 +138,51 @@ struct OrionPanel: View {
     }
 
     private var field: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !orion.attached.isEmpty { Chips(names: orion.attached, mine: false) { n in orion.attached.removeAll { $0 == n } }.padding(.top, 8).padding(.trailing, 6) }
+            line
+        }
+        .padding(.leading, 6).padding(.trailing, 6)
+        .background(Color.sky.opacity(0.08), in: .rect(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.sky.opacity(typing ? 0.45 : 0.18)).allowsHitTesting(false))
+        .animation(.easeOut(duration: 0.15), value: typing)
+        .padding(.horizontal, 10)
+    }
+    private var line: some View {
         HStack(alignment: .bottom, spacing: 6) {
+            PillButton(symbol: "paperclip", help: "Attach files") { pick() }.padding(.bottom, 3)
             TextField("Ask \(Orion.name)", text: Bindable(orion).typed, axis: .vertical).textFieldStyle(.plain).lineLimit(1...8).focused($typing)
                 .onSubmit { orion.send(model); typing = true }
                 .padding(.vertical, 8).accessibilityLabel("Message to \(Orion.name)")
-            let ready = orion.busy || !orion.typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let ready = orion.busy || !orion.attached.isEmpty || !orion.typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             Button { orion.busy ? orion.stop() : orion.send(model) } label: {
                 Image(systemName: orion.busy ? "stop.fill" : "arrow.up").font(.system(size: orion.busy ? 10 : 13, weight: .bold)).foregroundStyle(ready ? Color.darkInk : Color.mute)
                     .frame(width: 26, height: 26).background(ready ? Color.sky : Color.sky.opacity(0.12), in: .circle).contentShape(.circle)
             }
             .buttonStyle(.plain).focusable(false).disabled(!ready).help(orion.busy ? "Stop" : "Send").accessibilityLabel(orion.busy ? "Stop" : "Send").padding(.bottom, 5)
         }
-        .padding(.leading, 12).padding(.trailing, 6)
-        .background(Color.sky.opacity(0.08), in: .rect(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.sky.opacity(typing ? 0.45 : 0.18)).allowsHitTesting(false))
-        .animation(.easeOut(duration: 0.15), value: typing)
-        .padding(.horizontal, 10)
+    }
+}
+
+/// Files with a message. A click opens one.
+private struct Chips: View {
+    let names: [String], mine: Bool
+    var drop: ((String) -> Void)?
+    var body: some View {
+        VStack(alignment: mine ? .trailing : .leading, spacing: 5) {
+            ForEach(names, id: \.self) { n in
+                HStack(spacing: 6) {
+                    Image(systemName: OrionFiles.symbol(n)).font(.system(size: 11)).foregroundStyle(Color.sky)
+                    Text(n).font(Theme.text(13)).lineLimit(1).truncationMode(.middle)
+                    if let drop { Button { drop(n) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.mute).frame(width: 18, height: 18).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Take \(n) off") }
+                }
+                .padding(.leading, 9).padding(.trailing, drop == nil ? 10 : 4).frame(height: 28)
+                .background(Color.sky.opacity(0.13), in: .capsule).contentShape(.capsule)
+                .onTapGesture { OrionFiles.open(n) }
+                .contextMenu { Button("Open") { OrionFiles.open(n) }; Button("Show in Finder") { OrionFiles.reveal(n) } }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
     }
 }
 

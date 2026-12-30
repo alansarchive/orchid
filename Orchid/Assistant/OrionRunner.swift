@@ -137,8 +137,8 @@ final class OrionRunner {
         used = Date()
         try input.fileHandleForWriting.write(contentsOf: JSONSerialization.data(withJSONObject: o) + Data([10]))
     }
-    func ask(_ text: String) throws {
-        try write(["type": "user", "message": ["role": "user", "content": [["type": "text", "text": text]]], "parent_tool_use_id": NSNull()])
+    func ask(_ text: String, files: [[String: Any]] = []) throws {
+        try write(["type": "user", "message": ["role": "user", "content": [["type": "text", "text": text]] + files], "parent_tool_use_id": NSNull()])
     }
     /// Stops the answer and keeps the conversation.
     func interrupt() { try? write(["type": "control_request", "request_id": UUID().uuidString, "request": ["subtype": "interrupt"]]) }

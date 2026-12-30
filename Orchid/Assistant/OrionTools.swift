@@ -18,6 +18,9 @@ enum OrionTools {
 
     /// Every other tool Claude has shown so far. Those are taken away by name as well, so it doesn't even see them.
     static var blocked: [String] { DemoCalendarSource.isOn ? [] : UserDefaults.standard.stringArray(forKey: "orionBlocked") ?? [] }
+    /// The apps it can read right now, for the Context page.
+    static let appNames = apps.map(\.app)
+    static func connected(_ tools: [String]) -> [String] { apps.filter { a in tools.contains { $0.hasPrefix("mcp__claude_ai_\(a.prefix)__") } }.map(\.app) }
     /// True when there was one it hadn't seen before.
     static func saw(_ tools: [String]) -> Bool {
         guard !DemoCalendarSource.isOn else { return false }
@@ -28,7 +31,7 @@ enum OrionTools {
 
     /// What it's doing, in words.
     static func words(_ tool: String) -> String {
-        if tool.hasPrefix("mcp__\(OrionHands.server)__") { return tool.hasSuffix("calendar") ? "Looking at your calendar" : tool.hasSuffix("tasks") ? "Looking at your tasks" : tool.hasSuffix("changes") ? "Drafting" : tool.hasSuffix("read_memory") || tool.hasSuffix("search_memory") ? "Looking in its notes" : tool.hasSuffix("memory") ? "Writing it down" : "Ticking it" }
+        if tool.hasPrefix("mcp__\(OrionHands.server)__") { return tool.hasSuffix("calendar") ? "Looking at your calendar" : tool.hasSuffix("tasks") ? "Looking at your tasks" : tool.hasSuffix("changes") ? "Drafting" : tool.hasSuffix("read_memory") || tool.hasSuffix("search_memory") ? "Looking in its notes" : tool.hasSuffix("memory") ? "Writing it down" : tool.hasSuffix("save_file") ? "Writing a file" : tool.contains("file") ? "Looking in its files" : tool.hasSuffix("chats") ? "Looking through earlier chats" : "Ticking it" }
         if tool == "WebSearch" || tool == "web_search" { return "Searching the web" }
         if let a = apps.first(where: { tool.hasPrefix("mcp__claude_ai_\($0.prefix)__") }) { return "Reading \(a.app)" }
         return "Looking things up"

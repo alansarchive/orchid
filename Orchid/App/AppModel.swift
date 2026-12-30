@@ -826,6 +826,8 @@ final class AppModel {
         if NSApp.keyWindow?.firstResponder is NSText {
             // Esc leaves the chat, also while you're typing in it.
             if event.keyCode == 53, chatShown, orion.typing { closeChat(); return true }
+            // Pictures and files go with the message.
+            if orion.typing, event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command, event.charactersIgnoringModifiers?.lowercased() == "v" { return orion.paste() }
             return false
         }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }

@@ -13,6 +13,8 @@ final class Orion {
         var drafts: [Proposal]?
         /// What it wrote down, or took away, with this answer.
         var saved: [Saved]?
+        /// What you gave it, or what it made.
+        var files: [String]?
     }
     struct Saved: Codable, Hashable { var note: String, raw: String?, text: String, old: String? = nil }
     struct Chat: Codable, Identifiable, Hashable {
@@ -27,6 +29,10 @@ final class Orion {
     private(set) var doing = ""
     var problem: String?
     var typed = ""
+    /// Files waiting to go with your next message, by their name in the Orion folder.
+    var attached: [String] = []
+    /// The apps it could read the last time it started.
+    private(set) var apps = UserDefaults.standard.stringArray(forKey: "orionApps")
     /// Goes up when the field should take the keyboard.
     var focus = 0
     /// Its field has the keyboard.
@@ -84,7 +90,7 @@ final class Orion {
     }
     func switchTo(_ c: Chat) {
         if busy { stop() }
-        stopRunner(); busy = false; doing = ""; problem = nil
+        stopRunner(); busy = false; doing = ""; problem = nil; asked = false
         chat = c
         warm()
         focus += 1
@@ -94,6 +100,7 @@ final class Orion {
         chats.removeAll { $0.id == c.id }
         store?.save(chats, "chats")
         if chat.id == c.id { switchTo(Chat()) }
+        model?.memory.keep(chat: Self.file(c), nil)
         // Once it has quit, so it doesn't write its record again.
         if let s = c.session { Task { try? await Task.sleep(for: .seconds(3)); OrionRunner.forget(s) } }
     }
@@ -101,33 +108,89 @@ final class Orion {
     // MARK: Asking
 
     func send(_ model: AppModel) {
-        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !busy else { return }
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines), files = attached
+        guard !text.isEmpty || !files.isEmpty, !busy else { return }
         warm()
-        guard let runner else { return }
-        do {
-            // Again only when something in the notes has changed.
-            let brief = model.memory.brief, notes = brief == told || brief.isEmpty ? "" : "<memory>\n" + brief + "\n</memory>\n\n"
-            try runner.ask(notes + Self.now(model) + "\n\n" + text)
-            told = brief
-            typed = ""; problem = nil
-            chat.messages.append(Message(mine: true, text: text))
-            busy = true; doing = "Thinking"
-            keep()
-        } catch { stopRunner(); problem = error.localizedDescription }
+        guard runner != nil else { return }
+        typed = ""; attached = []; problem = nil
+        let mine = Message(mine: true, text: text, files: files.isEmpty ? nil : files), here = chat.id
+        chat.messages.append(mine)
+        busy = true; doing = "Thinking"
+        keep()
+        Task {
+            func back(_ why: String?) {
+                // Nothing was asked, so what you wrote comes back.
+                guard chat.id == here else { return }
+                busy = false; doing = ""; problem = why
+                chat.messages.removeAll { $0.id == mine.id }
+                if typed.isEmpty { typed = text }
+                attached = files + attached
+                if chat.messages.isEmpty { chats.removeAll { $0.id == here } }
+            }
+            do {
+                // The other side may just have learned something.
+                await model.memory.fresh()
+                let blocks = try await Task.detached(priority: .userInitiated) { try Pack(files.map(OrionFiles.block)) }.value
+                guard chat.id == here, busy else { return }
+                if doing == "Stopping" { back(nil); return }
+                guard let runner else { throw CalendarProblem("Orion stopped. Ask again to start it.") }
+                // Again only when something in the notes has changed.
+                let brief = model.memory.brief, notes = brief == told || brief.isEmpty ? "" : "<memory>\n" + brief + "\n</memory>\n\n"
+                try runner.ask(notes + Self.now(model) + "\n\n" + (text.isEmpty ? "Look at what I attached." : text) + (files.isEmpty ? "" : "\n\n(Attached, and kept in the Orion folder: \(files.map { OrionHands.safe($0) }.joined(separator: ", ")))"), files: blocks.list)
+                told = brief; asked = true
+            } catch { if chat.id == here { stopRunner() }; back(error.localizedDescription) }
+        }
     }
+    /// The files, on their way from the thread that read them.
+    private struct Pack: @unchecked Sendable { let list: [[String: Any]]; init(_ l: [[String: Any]]) { list = l } }
+
+    func attach(_ urls: [URL]) {
+        for u in urls {
+            do {
+                guard attached.count < 10 else { throw CalendarProblem("Ten files at a time is the most.") }
+                let n = try OrionFiles.add(u)
+                if !attached.contains(n) { attached.append(n) }
+                problem = nil
+            } catch { problem = error.localizedDescription }
+        }
+        focus += 1
+    }
+    /// A picture or files on the clipboard. False when it's just words.
+    func paste() -> Bool {
+        let b = NSPasteboard.general
+        if let u = b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !u.isEmpty { attach(u); return true }
+        guard b.string(forType: .string) == nil, let d = b.data(forType: .png) ?? b.data(forType: .tiff) else { return false }
+        do { attached.append(try OrionFiles.add(picture: d)); problem = nil } catch { problem = error.localizedDescription }
+        return true
+    }
+    func made(_ name: String) {
+        answering()
+        let i = chat.messages.count - 1
+        chat.messages[i].files = (chat.messages[i].files ?? []).filter { $0 != name } + [name]
+        keep()
+    }
+    func search(_ words: String) -> [Chat] {
+        let w = words.lowercased().split(separator: " ")
+        guard !w.isEmpty else { return chats.reversed() }
+        return chats.reversed().filter { c in let all = c.messages.map(\.text).joined(separator: "\n").lowercased(); return w.allSatisfy { all.contains($0) } }
+    }
+
     func stop() {
         guard busy else { return }
-        runner?.interrupt()
+        if asked { runner?.interrupt() }
         if chat.messages.last?.mine == false { chat.messages[chat.messages.count - 1].stopped = true }
         doing = "Stopping"
     }
+    /// Whether the question has reached it yet.
+    @ObservationIgnored private var asked = false
 
     private func take(_ e: OrionRunner.Event) {
         switch e {
         case .ready(let session, let tools):
             if !session.isEmpty { chat.session = session }
             if OrionTools.saw(tools) { renew = true }
+            let now = OrionTools.connected(tools)
+            if now != apps, !DemoCalendarSource.isOn { apps = now; UserDefaults.standard.set(now, forKey: "orionApps") }
         case .thinking: if doing != "Stopping" { doing = "Thinking" }
         case .tool(let name): if doing != "Stopping" { doing = OrionTools.words(name) }
         case .newText:
@@ -140,13 +203,13 @@ final class Orion {
         case .done(let session, let failed):
             if let session { chat.session = session }
             let stopped = doing == "Stopping"
-            busy = false; doing = ""
+            busy = false; doing = ""; asked = false
             if let failed, !stopped { problem = Self.plain(failed) }
-            keep()
+            keep(); share(chat)
             // New tools were taken away by name, which counts from the next start.
             if renew { renew = false; stopRunner(); warm() }
         case .gone(let why):
-            runner = nil
+            runner = nil; asked = false
             if busy { busy = false; doing = ""; problem = Self.plain(why ?? "Orion stopped before it finished. Ask again."); keep() }
             else if let why, chat.messages.isEmpty { problem = Self.plain(why) }
         }
@@ -213,6 +276,19 @@ final class Orion {
         if !DemoCalendarSource.isOn { store?.save(chats, "chats") }
     }
 
+    private static func file(_ c: Chat) -> String { Craft.text(Day.index(calendarDay: c.started)) + "-" + c.id.uuidString.prefix(8).lowercased() }
+    /// A plain copy for the project, which can't look in here.
+    private func share(_ c: Chat) {
+        let at = Date.FormatStyle(date: .abbreviated, time: .shortened)
+        var out = "# \(c.title)\n"
+        for m in c.messages where !(m.text.isEmpty && m.files == nil && m.drafts == nil) {
+            out += "\n**\(m.mine ? "You" : Self.name)**, \(m.at.formatted(at))\n\n\(m.text)\n"
+            if let f = m.files { out += "\nFiles: \(f.joined(separator: ", "))\n" }
+            for d in m.drafts ?? [] { out += "- Draft, \(d.state.rawValue): \(d.line)\n" }
+        }
+        model?.memory.keep(chat: Self.file(c), out)
+    }
+
     // MARK: What it's told
 
     nonisolated static let manner = """
@@ -225,6 +301,8 @@ final class Orion {
     You can read their connected apps (Gmail, Google Drive, Granola, Dex, Craft) with the tools you have. You can't change anything in those apps. Never say you did something you didn't do.
 
     You can draft changes to the calendar and tasks with propose_changes. Each draft shows see-through on the calendar and as a card under your answer, and Orchid makes it real only when they say yes there. When they ask for a change, or ask you to plan, draft it straight away instead of describing it, and use look_up_calendar first for days that aren't in the block. If they want a draft changed, send the new set with instead set to true. After drafting, say in a sentence or two what you did and why, without repeating the card. The <orchid> block says which drafts were accepted, dismissed or are still waiting. A yes typed in the chat doesn't accept a draft: point them to Accept, or Command Return.
+
+    When something you wrote is worth keeping or too long for this narrow panel, save it with save_file and give the main point in your answer. Files they attach stay in the same folder. search_chats finds what the two of you said in earlier chats.
 
     tick_task works straight away, so use it only when their own message says a task is done or asks you to tick it.
 

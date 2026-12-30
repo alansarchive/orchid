@@ -125,6 +125,12 @@ final class OrchidUITests: XCTestCase {
         app.typeText("Remember that walks go before nine"); app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(words("I wrote that down").waitForExistence(timeout: 15), "it knows the rules, writes one down, and refuses a password")
         XCTAssertTrue(words("Remembered: Walks go before nine").exists); shot("31-remembered")
+        // A pasted picture goes with the message, and what Orion made can be opened.
+        let dot = NSImage(size: NSSize(width: 60, height: 40), flipped: false) { NSColor.systemPink.setFill(); $0.fill(); return true }
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setData(dot.tiffRepresentation, forType: .tiff)
+        app.typeKey("v", modifierFlags: .command); usleep(500_000)
+        app.typeText("Read this"); shot("31-attached"); app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(words("I saved a plan").waitForExistence(timeout: 15)); shot("31-files")
         app.typeText("fail"); app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'signed in to Claude' OR label CONTAINS 'signed in to Claude'")).firstMatch.waitForExistence(timeout: 10)); shot("32-not-signed-in")
         app.typeKey(.escape, modifierFlags: []); sleep(1); shot("33-chat-closed")
@@ -140,6 +146,8 @@ final class OrchidUITests: XCTestCase {
         words("Leave the evenings free").click(); usleep(400_000); app.typeKey("a", modifierFlags: .command); app.typeText("Keep the evenings free"); app.typeKey(.return, modifierFlags: []); sleep(1); shot("38-context-changed")
         XCTAssertTrue(words("Keep the evenings free").exists)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reading group'")).firstMatch.click(); usleep(500_000); shot("39-context-note")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Files'")).firstMatch.click(); usleep(500_000); shot("39-context-files")
+        XCTAssertTrue(words("Lake plan.md").exists)
         app.typeKey("c", modifierFlags: []); sleep(1); shot("39-context-and-chat")
         app.typeKey(.escape, modifierFlags: []); sleep(1); app.typeKey("2", modifierFlags: []); app.typeKey("s", modifierFlags: .command); sleep(1); shot("36-no-sidebar")
         app.typeKey("c", modifierFlags: []); sleep(1); shot("36-chat-brings-sidebar")
