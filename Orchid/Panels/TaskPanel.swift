@@ -7,6 +7,7 @@ struct TaskPanel: View {
     @AppStorage("openedAreas") private var opened = ""
     /// Folded while a filter is on, which lasts until it changes.
     @State private var tucked: Set<String> = []
+    @State private var tight = false
 
     private var today: Int { model.today }
     private var open: [OrchidTask] { model.data.tasks.filter { !$0.isDone } }
@@ -56,6 +57,8 @@ struct TaskPanel: View {
             }
             .scrollIndicators(.never)
         }
+        .environment(\.tightPanel, tight)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 343 } action: { tight = $0 }
     }
 
     /// The same task can be in two lists, so each row is known by its list as well.
@@ -75,11 +78,13 @@ struct TaskPanel: View {
     }
 }
 
-/// On its own, so that the lists aren't gone through again at every step while the panel is resized.
+/// The panel is narrower than it normally is. A yes or no, so that resizing it doesn't go through every row at every step.
+extension EnvironmentValues { @Entry var tightPanel = false }
+
 private struct FilterBar: View {
     let model: AppModel, counts: [TaskFilter: Int], pick: (TaskFilter) -> Void
+    @Environment(\.tightPanel) private var tight
     var body: some View {
-        let tight = model.panelWidth < 330
         HStack(spacing: 0) { ForEach(TaskFilter.allCases, id: \.self) { f in FilterButton(name: f.rawValue, count: counts[f] ?? 0, on: model.filter == f, tight: tight) { pick(f) } } }
     }
 }
@@ -202,6 +207,7 @@ struct AreaSection: View {
 struct TaskRow: View {
     let model: AppModel
     let task: OrchidTask
+    @Environment(\.tightPanel) private var tight
     @State private var over = false
     @State private var overTick = false
     @State private var overTitle = false
@@ -227,20 +233,15 @@ struct TaskRow: View {
             .buttonStyle(Dip()).onHover { overTick = $0 }.focusable(false).accessibilityLabel(task.isDone ? "Mark not done" : "Mark done")
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.title).strikethrough(task.isDone).underline(overTitle && !task.isDone, color: Color.sky.opacity(0.5)).foregroundStyle(task.isDone ? Color.mute : .white).padding(.top, 5).onHover { overTitle = $0 }.frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 3) {
-                    chip(task.minutes == 0 ? "Time" : Clock.length(task.minutes), set: task.minutes > 0) {
-                        ForEach([15, 20, 30, 45, 60, 90, 120, 180], id: \.self) { m in Button(Clock.length(m)) { model.change(task.id) { $0.minutes = m } } }
-                        if task.minutes > 0 { Divider(); Button("No time") { model.change(task.id) { $0.minutes = 0 } } }
+                // In a small panel what's set is one line, and the buttons come when you're on the row.
+                if tight, !over {
+                    Text(set).font(Theme.text(12.5)).monospacedDigit().foregroundStyle(Color.mute).lineLimit(1).frame(height: 23)
+                } else if tight {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 3) { first; second }
+                        VStack(alignment: .leading, spacing: 3) { HStack(spacing: 3) { first }; HStack(spacing: 3) { second } }
                     }
-                    chip(task.day.map(name) ?? "Day", set: task.day != nil, late: (task.day ?? .max) < model.today) { days { d in model.change(task.id) { $0.day = d; $0.start = nil } } }
-                    chip(task.due.map { "due " + name($0) } ?? "Due", set: task.due != nil, late: (task.due ?? .max) < model.today) { days { d in model.change(task.id) { $0.due = d } } }
-                    if let day = task.day {
-                        chip(task.start.map(Clock.short) ?? "Start", set: task.start != nil) {
-                            ForEach(Array(stride(from: 480, to: 1440, by: 30)), id: \.self) { m in Button(Clock.short(m)) { model.change(task.id) { $0.start = m }; model.need(day...day) } }
-                            if task.start != nil { Divider(); Button("Take off the calendar") { model.change(task.id) { $0.start = nil } } }
-                        }
-                    }
-                }
+                } else { HStack(spacing: 3) { first; second } }
             }
         }
         .padding(EdgeInsets(top: 3, leading: 0, bottom: 6, trailing: 6))
@@ -249,6 +250,34 @@ struct TaskRow: View {
         .contextMenu {
             if task.craft == nil { Button("Delete Task", role: .destructive) { model.deleteTask(task.id) } }
             else { Button("Drop Task") { model.drop(task.id) } }
+        }
+    }
+
+    /// What's set, in a few words: "1h · tmrw · due Dec 27".
+    private var set: AttributedString {
+        var all: [AttributedString] = []
+        func add(_ t: String, _ late: Bool = false) { var a = AttributedString(t); if late { a.foregroundColor = Color(hex: "#ff9db8") }; all.append(a) }
+        if task.minutes > 0 { add(Clock.length(task.minutes)) }
+        if let d = task.day { add(name(d), d < model.today) }
+        if let d = task.due { add("due " + name(d), d < model.today) }
+        if let s = task.start { add(Clock.short(s)) }
+        if all.isEmpty { add("No time") }
+        return all.dropFirst().reduce(all[0]) { $0 + AttributedString(" \u{00b7} ") + $1 }
+    }
+    @ViewBuilder private var first: some View {
+        chip(task.minutes == 0 ? "Time" : Clock.length(task.minutes), set: task.minutes > 0) {
+            ForEach([15, 20, 30, 45, 60, 90, 120, 180], id: \.self) { m in Button(Clock.length(m)) { model.change(task.id) { $0.minutes = m } } }
+            if task.minutes > 0 { Divider(); Button("No time") { model.change(task.id) { $0.minutes = 0 } } }
+        }
+        chip(task.day.map(name) ?? "Day", set: task.day != nil, late: (task.day ?? .max) < model.today) { days { d in model.change(task.id) { $0.day = d; $0.start = nil } } }
+    }
+    @ViewBuilder private var second: some View {
+        chip(task.due.map { "due " + name($0) } ?? "Due", set: task.due != nil, late: (task.due ?? .max) < model.today) { days { d in model.change(task.id) { $0.due = d } } }
+        if let day = task.day {
+            chip(task.start.map(Clock.short) ?? "Start", set: task.start != nil) {
+                ForEach(Array(stride(from: 480, to: 1440, by: 30)), id: \.self) { m in Button(Clock.short(m)) { model.change(task.id) { $0.start = m }; model.need(day...day) } }
+                if task.start != nil { Divider(); Button("Take off the calendar") { model.change(task.id) { $0.start = nil } } }
+            }
         }
     }
 
