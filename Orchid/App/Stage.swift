@@ -213,6 +213,17 @@ final class StageView: FlippedView {
         if opened { day.update(revision: model.revision, selected: model.selected, toolbarWidth: 0) }
     }
 
+    private var behind: Task<Void, Never>?
+    private func catchUp() {
+        behind?.cancel()
+        behind = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, let self, link == nil else { return }
+            let c = card(now)
+            if week.frame != c { week.frame = c; week.layoutSubtreeIfNeeded() }
+        }
+    }
+
     /// In a small window the toolbar leaves out its dates; the days carry them already.
     private func tighten() {
         if !model.tightBar { fullBar = bar.fit.width }
@@ -233,8 +244,9 @@ final class StageView: FlippedView {
         side.alphaValue = 1 - out
 
         put(back, c); put(rim, c)
-        // Only what's on screen has to follow along.
-        if link == nil || (month.isHidden && !week.isHidden) { put(week, c) }
+        // Only what's on screen has to follow along. A week that's out of sight catches up a moment later, when nothing moves.
+        if (month.isHidden && !week.isHidden) || !ready { put(week, c) }
+        else if link == nil, week.frame != c { catchUp() }
         put(veil, c); put(dayCard, c)
         if !dayCard.isHidden { put(day, dayCard.bounds) }
         if !month.isHidden { put(month, c) }

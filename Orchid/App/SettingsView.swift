@@ -6,7 +6,7 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
-            Tab("Accounts", systemImage: "person.crop.circle") { AccountsView(accounts: model.accounts, people: model.people) }
+            Tab("Accounts", systemImage: "person.crop.circle") { AccountsView(accounts: model.accounts, people: model.people, craft: model.craft) }
             Tab("Calendars", systemImage: "calendar") {
                 Form {
                     Section {
@@ -31,13 +31,22 @@ struct SettingsView: View {
                 Form { Toggle("24-hour time", isOn: $uses24) }.formStyle(.grouped)
             }
         }
-        .frame(width: 480, height: 460)
+        .frame(width: 480, height: 560)
     }
 }
 
 struct AccountsView: View {
     @Bindable var accounts: GoogleAccounts
     let people: People
+    let craft: Craft
+    @State private var craftLink = ""
+    @State private var craftKey = ""
+    @State private var connecting = false
+    private func connect() {
+        guard !craftLink.isEmpty, !connecting else { return }
+        connecting = true
+        Task { if await craft.connect(link: craftLink, key: craftKey) { craftLink = ""; craftKey = "" }; connecting = false }
+    }
     @State private var choosing = false
     @State private var mapsKey = ""
     @State private var hasMaps = Places.key != nil
@@ -72,6 +81,18 @@ struct AccountsView: View {
                 }
             } header: { Text("Google Maps") } footer: {
                 Text(hasMaps ? "\(Places.used) of \(Places.most) searches this month. Orchid stops there, before the free ones run out." : "For suggestions while you type a location. The key stays on this Mac.")
+            }
+            Section {
+                if craft.ready {
+                    HStack { Text("Your tasks come from Craft"); Spacer(); Button("Disconnect") { craft.disconnect() } }
+                } else {
+                    TextField("API link", text: $craftLink, prompt: Text(verbatim: "https://connect.craft.do/links/…"))
+                    SecureField("API key, if it has one", text: $craftKey).onSubmit(connect)
+                    HStack { Button("Connect", action: connect).disabled(craftLink.isEmpty || connecting); if connecting { ProgressView().controlSize(.small) } }
+                }
+            } header: { Text("Craft") } footer: {
+                if let p = craft.problem { Text(p).foregroundStyle(.red) }
+                else { Text("Orchid only ticks tasks, sets their time, day and deadline, and drops them, when you do that here. The key stays in this Mac's keychain.") }
             }
         }
         .formStyle(.grouped)

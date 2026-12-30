@@ -30,6 +30,9 @@ final class OrchidUITests: XCTestCase {
         for i in 0..<110 { shot(String(format: "f-days-%02d", i)) }
         launch(tasks: false, side: false, ["-film", "peek"]); usleep(9_000_000); shot("f-peek")
     }
+    func test3Craft() {
+        launch(tasks: true, ["-fakeGoogle", "YES"]); sleep(3); shot("k-craft")
+    }
     func test2Sizes() {
         for wide in [560, 725, 1000] {
             for state in ["week", "details", "day", "month"] { for tasks in [false, true] where !(tasks && state == "details") {

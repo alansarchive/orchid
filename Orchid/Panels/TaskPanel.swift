@@ -36,8 +36,9 @@ struct TaskPanel: View {
                         ForEach(waiting) { TaskRow(model: model, task: $0) }
                     }
                     ForEach(model.data.areas.filter(\.task)) { area in AreaSection(model: model, area: area, tasks: tasks.filter { $0.area == area.key }, folded: fold(area.key)) }
+                    if let p = model.craft.problem { Text(p).font(Theme.text(13)).foregroundStyle(Color(hex: "#ff9db8")).padding(12) }
                     if model.data.tasks.isEmpty {
-                        Text("Press + on an area to add a task. These stay in Beta; your Craft tasks aren't connected yet.")
+                        Text("Press + on an area to add a task, or connect Craft in Settings, under Accounts.")
                             .font(Theme.text(13)).foregroundStyle(Color.mute).padding(12)
                     }
                 }
@@ -147,7 +148,10 @@ struct TaskRow: View {
         .padding(EdgeInsets(top: 3, leading: 0, bottom: 6, trailing: 6))
         .background(Color.sky.opacity(over ? 0.08 : 0), in: .rect(cornerRadius: 9))
         .onHover { over = $0 }
-        .contextMenu { Button("Delete Task", role: .destructive) { model.deleteTask(task.id) } }
+        .contextMenu {
+            if task.craft == nil { Button("Delete Task", role: .destructive) { model.deleteTask(task.id) } }
+            else { Button("Drop Task") { model.drop(task.id) } }
+        }
     }
 
     private func name(_ day: Int) -> String {
@@ -157,8 +161,8 @@ struct TaskRow: View {
         Button("Today") { pick(model.today) }
         Button("Tomorrow") { pick(model.today + 1) }
         ForEach(2..<14, id: \.self) { i in Button(Day.date(model.today + i).formatted(.dateTime.weekday().month(.abbreviated).day())) { pick(model.today + i) } }
-        Divider()
-        Button("None") { pick(nil) }
+        // Craft has no known way to take a date off again.
+        if task.craft == nil { Divider(); Button("None") { pick(nil) } }
     }
     private func chip<C: View>(_ text: String, set: Bool, late: Bool = false, @ViewBuilder menu: () -> C) -> some View {
         Menu { menu() } label: { Text(text).font(Theme.text(12.5, .medium)).monospacedDigit() }

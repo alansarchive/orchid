@@ -7,6 +7,8 @@ final class MonthGrid: NSView {
     private let doc = MonthDocument()
     private var cells: [Int: MonthCell] = [:]
     private var titles: [Int: MonthTitle] = [:]
+    /// Days and names that went out of view, to be used again: making new ones in the middle of a scroll holds it up.
+    private var spareCells: [MonthCell] = [], spareTitles: [MonthTitle] = []
     private var revision = -1
     private var moving = false
     private var top: Int?
@@ -53,12 +55,12 @@ final class MonthGrid: NSView {
 
     func update(revision: Int) {
         let month = index(model.month)
-        if revision != self.revision { self.revision = revision; for c in cells.values { fill(c) } }
+        if revision != self.revision { self.revision = revision; asked = nil; for c in cells.values { fill(c) } }
         guard bounds.width > 0 else { return }
         if top == nil { jump(month) } else if month != top { go(month) }
     }
     /// Starts at the right month each time it's opened.
-    func close() { stop(); top = nil }
+    func close() { stop(); naming?.cancel(); top = nil }
 
     private func jump(_ m: Int) {
         top = m
@@ -89,6 +91,8 @@ final class MonthGrid: NSView {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y)); scroll.reflectScrolledClipView(scroll.contentView)
         return y > 0 && y < most
     }
+    /// For measuring: scrolls as a finger would.
+    func nudge(_ dy: CGFloat) { scroll.contentView.setBoundsOrigin(NSPoint(x: 0, y: limit(scroll.contentView.bounds.origin.y + dy))) }
 
     override func layout() {
         super.layout()
@@ -112,6 +116,7 @@ final class MonthGrid: NSView {
     func didSlide() { moving = false; sharpen() }
     func sharpen() { for c in cells.values where c.wantedWidth != c.bounds.width { c.repaint() } }
 
+    private var naming: Task<Void, Never>?
     @objc private func scrolled() {
         guard bounds.width > 0 else { return }
         refresh()
@@ -120,7 +125,13 @@ final class MonthGrid: NSView {
         let m = months.lastIndex { $0.y - 58 <= y } ?? 0
         if m != top {
             top = m
-            DispatchQueue.main.async { [model, months] in if model.view == .month { model.month = months[m].first } }
+            // The toolbar's name follows once the scroll slows down; setting it for every month going by would hold that up.
+            naming?.cancel()
+            naming = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled, let self, top == m, model.view == .month else { return }
+                model.month = months[m].first
+            }
         }
     }
 
@@ -128,29 +139,39 @@ final class MonthGrid: NSView {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         let see = scroll.contentView.bounds.insetBy(dx: 0, dy: -260), w = cellWidth(bounds.width)
-        var keep = Set<Int>(), keepTitles = Set<Int>()
-        for (i, m) in months.enumerated() where m.y < see.maxY && m.y + m.height > see.minY {
-            keepTitles.insert(i)
-            let title = titles[i] ?? { let t = MonthTitle(first: m.first); titles[i] = t; doc.addSubview(t); return t }()
+        let shown = months.enumerated().filter { $1.y < see.maxY && $1.y + $1.height > see.minY }
+        func y(_ m: Month, _ d: Int) -> CGFloat { m.y + Self.head + CGFloat((m.lead + d) / 7) * (Self.row + Self.gap) }
+        var keep = Set<Int>()
+        for (_, m) in shown { for d in 0..<m.days where y(m, d) < see.maxY && y(m, d) + Self.row > see.minY { keep.insert(m.first + d) } }
+        // What left the view first, so what comes in can use it.
+        for d in Array(cells.keys) where !keep.contains(d) { if let c = cells.removeValue(forKey: d) { c.isHidden = true; spareCells.append(c) } }
+        for i in Array(titles.keys) where !shown.contains(where: { $0.offset == i }) { if let t = titles.removeValue(forKey: i) { t.isHidden = true; spareTitles.append(t) } }
+        for (i, m) in shown {
+            let title = titles[i] ?? {
+                let t = spareTitles.popLast() ?? MonthTitle()
+                t.become(m.first); t.isHidden = false; titles[i] = t
+                if t.superview == nil { doc.addSubview(t) }
+                return t
+            }()
             title.frame = NSRect(x: Self.side, y: m.y, width: bounds.width - 2 * Self.side, height: Self.head - 4)
             title.place(step: w + Self.gap)
             for d in 0..<m.days {
-                let k = m.lead + d, y = m.y + Self.head + CGFloat(k / 7) * (Self.row + Self.gap)
-                guard y < see.maxY, y + Self.row > see.minY else { continue }
-                let day = m.first + d
-                keep.insert(day)
+                let day = m.first + d, k = m.lead + d
+                guard keep.contains(day) else { continue }
                 let new = cells[day] == nil
-                let c = cells[day] ?? MonthCell(day: day)
-                c.frame = NSRect(x: Self.side + CGFloat(k % 7) * (w + Self.gap), y: y, width: w, height: Self.row)
-                if new { cells[day] = c; fill(c); doc.addSubview(c) }
+                let c = cells[day] ?? spareCells.popLast() ?? MonthCell(day: day)
+                c.frame = NSRect(x: Self.side + CGFloat(k % 7) * (w + Self.gap), y: y(m, d), width: w, height: Self.row)
+                if new { c.become(day); cells[day] = c; fill(c); c.isHidden = false; if c.superview == nil { doc.addSubview(c) } }
                 if !moving, c.wantedWidth != c.bounds.width { c.repaint() }
             }
         }
-        for d in Array(cells.keys) where !keep.contains(d) { cells.removeValue(forKey: d)?.removeFromSuperview() }
-        for t in Array(titles.keys) where !keepTitles.contains(t) { titles.removeValue(forKey: t)?.removeFromSuperview() }
-        if !moving, let a = keep.min(), let b = keep.max() { DispatchQueue.main.async { [model] in if model.view == .month { model.need(a...b) } } }
+        if !moving, let a = keep.min(), let b = keep.max(), asked != a...b {
+            asked = a...b
+            DispatchQueue.main.async { [model] in if model.view == .month { model.need(a...b) } }
+        }
     }
 
+    private var asked: ClosedRange<Int>?
     private func fill(_ c: MonthCell) {
         // Repeating events would drown out what's different about each day.
         c.set(events: model.allDay(c.day) + model.timed(c.day).filter { !$0.repeats }.sorted { $0.start < $1.start }, today: c.day == model.today)
@@ -185,26 +206,26 @@ final class MonthDocument: FlippedView {
 
 /// A month's name, with the days of the week under it.
 final class MonthTitle: FlippedView {
-    private let days: [NSTextField]
-    init(first: Int) {
+    private let days: [NSTextField], name = NSTextField(labelWithString: "")
+    init() {
         days = (0..<7).map { i in
-            let t = NSTextField(labelWithString: Day.date(Day.monday(first) + i).formatted(.dateTime.weekday(.abbreviated)))
+            let t = NSTextField(labelWithString: Day.date(i).formatted(.dateTime.weekday(.abbreviated)))
             t.font = Theme.font(12); t.textColor = Theme.mute; t.sizeToFit()
             return t
         }
         super.init(frame: .zero)
         wantsLayer = true
-        let name = NSTextField(labelWithString: Day.date(first).formatted(.dateTime.month(.wide).year()))
-        name.font = Theme.font(20, .medium); name.textColor = .white; name.sizeToFit()
+        name.font = Theme.font(20, .medium); name.textColor = .white
         addSubview(name)
         days.forEach(addSubview)
     }
     required init?(coder: NSCoder) { fatalError() }
+    func become(_ first: Int) { name.stringValue = Day.date(first).formatted(.dateTime.month(.wide).year()); name.sizeToFit() }
     func place(step: CGFloat) { for (i, t) in days.enumerated() { t.setFrameOrigin(NSPoint(x: CGFloat(i) * step + 6, y: 36)) } }
 }
 
 final class MonthCell: PictureView {
-    let day: Int
+    private(set) var day: Int
     private var events: [CalendarEvent] = []
     private var today = false
     var over = false { didSet { if over != oldValue { repaint() } } }
@@ -213,8 +234,10 @@ final class MonthCell: PictureView {
         self.day = day
         super.init(frame: .zero)
         setAccessibilityElement(true); setAccessibilityRole(.button)
-        setAccessibilityLabel(Day.date(day).formatted(date: .complete, time: .omitted))
     }
+    /// The same cell for another day.
+    func become(_ d: Int) { if d != day || drawnWidth > 0 { wipe() }; day = d; over = false; events = [] }
+    override func accessibilityLabel() -> String? { Day.date(day).formatted(date: .complete, time: .omitted) }
     required init?(coder: NSCoder) { fatalError() }
 
     func set(events: [CalendarEvent], today: Bool) {
