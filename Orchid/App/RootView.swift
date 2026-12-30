@@ -9,7 +9,9 @@ struct RootView: View {
             WindowGlass().ignoresSafeArea()
             Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, panel: model.panelShown, width: model.panelWidth, view: model.view, month: model.month, day: model.dayOpen)
             if model.place == .back { BackPage(model: model).padding(EdgeInsets(top: Theme.gap, leading: model.sidebarShown ? Theme.sidebar : Theme.gap, bottom: Theme.gap, trailing: Theme.gap)).transition(.opacity) }
+            if model.place == .ahead { AheadPage(model: model).padding(EdgeInsets(top: Theme.gap, leading: model.sidebarShown ? Theme.sidebar : Theme.gap, bottom: Theme.gap, trailing: Theme.gap)).transition(.opacity) }
             if !model.sidebarShown { SidebarEdge(model: model) }
+            if model.ahead.looking != nil { LookAhead(model: model).transition(.opacity).zIndex(9) }
             if model.helpShown { HelpCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
             if model.updater.asking, !model.presenting { UpdateCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).transition(.opacity) }
             if model.presenting { PresentView(model: model).transition(.identity).zIndex(10) }
@@ -173,6 +175,7 @@ struct Sidebar: View {
             Spacer().frame(height: 54)
             SideButton("clock.arrow.circlepath", "Back (1)", on: model.place == .back) { model.openBack() }
             SideButton("calendar", "Calendar (2)", on: model.place == .now) { if model.place == .now { model.goToday() } else { model.place = .now } }
+            SideButton("binoculars", "Ahead (3)", on: model.place == .ahead) { model.openAhead() }
             Spacer()
             if model.updater.state == .ready, !model.updater.asking { SideButton("arrow.down.circle.fill", "Update Orchid") { model.updater.asking = true } }
             SideButton("arrow.clockwise", "Refresh (R)", turns: model.refreshes) { model.refreshes += 1; model.reload() }

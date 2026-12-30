@@ -26,6 +26,23 @@ struct LogData: Codable, Equatable {
     var notes: [Note] = []
     /// Areas that only count as everything else, such as meals.
     var other: [String] = ["routine", "meal", "date"]
+
+    // For Ahead. All of these can be missing.
+    struct Page: Codable, Equatable { var id: String, link: String? = nil }
+    struct Mark: Codable, Equatable { var area: String, day: Int, text: String }
+    struct Look: Codable, Equatable { var last: Int, count: Int }
+    struct Group: Codable, Equatable { var name: String, areas: [String] }
+    struct Link: Codable, Equatable { var title: String, url: String }
+    /// The Craft page with your words about an area. "all" is everything together, and "recaps" has the days' notes.
+    var pages: [String: Page]?
+    /// Fixed dates on an area's path.
+    var marks: [Mark]?
+    /// When you last looked ahead.
+    var looks: [String: Look]?
+    var groups: [Group]?
+    /// Areas that open with what you're doing, not where it's going.
+    var tasksFirst: [String]?
+    var links: [String: Link]?
 }
 
 /// A week or a month, looked back on.
@@ -46,6 +63,7 @@ struct Back {
     var base: [Base] = []
     var quiet: [String] = []
     var notes: [LogData.Note] = []
+    var done: [(task: OrchidTask, day: Int)] = []
 
     static let rest = Area(key: "rest", name: "Everything else", color: "#8ea3b8", task: false)
 
@@ -70,8 +88,9 @@ struct Back {
     static let weekday = formatter("EEE")
     private static let date = formatter("MMMd"), long = formatter("EEEEMMMMd")
 
-    @MainActor init(_ m: AppModel, off: Int, month: Bool) {
-        let today = m.today, log = m.log, r = Back.range(off, month: month, today: today)
+    @MainActor init(_ m: AppModel, off: Int, month: Bool) { self.init(m, range: Back.range(off, month: month, today: m.today), month: month) }
+    @MainActor init(_ m: AppModel, range r: ClosedRange<Int>, month: Bool) {
+        let today = m.today, log = m.log
         range = r
         let areas = m.data.areas, tasks = m.data.tasks, find = m.areaFinder()
         let other = Set(log.other), first = log.first ?? .min
@@ -106,6 +125,7 @@ struct Back {
         func doneDay(_ t: OrchidTask) -> Int { log.work[t.key]?.map(\.day).max() ?? t.doneAt.map { Day.split($0).day } ?? 0 }
         let done = tasks.filter { $0.isDone && r.contains(doneDay($0)) }
         for t in done { finished[doneDay(t), default: 0] += 1 }
+        self.done = done.map { ($0, doneDay($0)) }.sorted { $0.1 < $1.1 }
         var slips: [(task: OrchidTask, was: Int, count: Int)] = []
         for t in tasks where !done.contains(where: { $0.id == t.id }) {
             let moves = log.moves[t.key]
@@ -221,6 +241,9 @@ extension LogData {
             l.entries += [Entry(day: d, start: 600, end: 690, area: "work", title: "Work: planning"), Entry(day: d, start: 780, end: 870, area: "school", title: "Seminar reading"), Entry(day: d, start: 1080, end: 1125, area: "reading", title: "Reading"), Entry(day: d, start: 720, end: 750, area: "routine", title: "Lunch")]
         } }
         if t > m { l.notes = [Note(day: t - 1, lines: ["Work: drafted the outline", "The library closed early, so the reading moved."])] }
+        l.pages = ["all": Page(id: "all"), "work": Page(id: "work"), "school": Page(id: "school"), "reading": Page(id: "reading"), "personal": Page(id: "personal")]
+        l.marks = [Mark(area: "school", day: t + 20, text: "Term starts"), Mark(area: "school", day: t + 75, text: "Midterms")]
+        l.looks = ["work": Look(last: t - 20, count: 2), "school": Look(last: t - 3, count: 1)]
         l.notes.append(Note(day: m - 6, lines: ["A long lunch with an old friend."]))
         return l
     }

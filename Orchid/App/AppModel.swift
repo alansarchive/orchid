@@ -3,8 +3,8 @@ import AppKit
 import Observation
 
 enum MainView { case week, month }
-/// The pages in the sidebar: where you've been, and now.
-enum Place { case back, now }
+/// The pages in the sidebar: where you've been, now, and where you're going.
+enum Place { case back, now, ahead }
 enum TaskFilter: String, CaseIterable { case all = "All", today = "Today", past = "Past", untimed = "No time" }
 
 @MainActor @Observable
@@ -54,6 +54,7 @@ final class AppModel {
     let accounts = GoogleAccounts()
     let people = People()
     let craft = Craft()
+    let ahead = Ahead()
     let updater = Updater()
     @ObservationIgnored private var craftRead = Date.distantPast
     /// Tasks on their way to Craft. What Craft says about them has to wait.
@@ -566,7 +567,8 @@ final class AppModel {
     // Back: this week or month, and the ones before it.
     var backMonth = false
     var backOff = 0
-    func openBack() { finishEditing(); place = .back }
+    func openBack() { finishEditing(); place = .back; ahead.read(self) }
+    func openAhead(_ area: String? = nil) { finishEditing(); ahead.area = area; place = .ahead; ahead.read(self) }
     func moveBack(_ by: Int) {
         let to = backOff + by
         guard to <= 0, to >= backOff || (Back.range(backOff, month: backMonth, today: today).lowerBound > (log.first ?? today)) else { return }
@@ -643,11 +645,23 @@ final class AppModel {
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if presenting { return PresentKeys.handle?(event) ?? false }
+        if ahead.looking != nil {
+            switch event.keyCode {
+            case 53: ahead.looking = nil
+            case 123: ahead.move(-1, self)
+            case 124: if ahead.question < 3 { ahead.move(1, self) }
+            default: break
+            }
+            return true
+        }
         switch event.keyCode {
         case 53 where place == .back && !helpShown: place = .now; return true
         case 123 where place == .back: moveBack(-1); return true
         case 124 where place == .back: moveBack(1); return true
-        case 125, 126, 51, 117, 36: if place == .back { return false }
+        case 53 where place == .ahead && !helpShown: if ahead.area != nil { ahead.area = nil } else { place = .now }; return true
+        case 123 where place == .ahead: ahead.step(-1, self); return true
+        case 124 where place == .ahead: ahead.step(1, self); return true
+        case 125, 126, 51, 117, 36: if place != .now { return false }
         default: break
         }
         switch event.keyCode {
@@ -670,13 +684,15 @@ final class AppModel {
             case "]": moveBack(1); return true
             case "w": backMonth = false; backOff = 0; return true
             case "m": backMonth = true; backOff = 0; return true
-            case "1", "2", "t", "r", "?": break
+            case "1", "2", "3", "t", "r", "?": break
             default: return false
             }
         }
+        if place == .ahead, !["1", "2", "3", "t", "r", "?"].contains(key) { return false }
         switch key {
         case "1": openBack()
         case "2": place = .now
+        case "3": openAhead()
         case " ":
             if event.isARepeat { return true }
             if view == .week, let p = grid?.pointOnNowLine() { present(from: p) }

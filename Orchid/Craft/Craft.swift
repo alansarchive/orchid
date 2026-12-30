@@ -53,6 +53,38 @@ final class Craft {
         base = ""; key = ""; ready = false; count = nil; problem = nil; onChange()
     }
 
+    /// A page's lines, top to bottom, without its tasks. Only ever read.
+    func page(_ id: String) async throws -> [Line] {
+        let r = try await call("/blocks?maxDepth=-1&id=" + (id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-"))) ?? ""))
+        var out: [Line] = []
+        func walk(_ blocks: [[String: Any]]) {
+            for b in blocks {
+                let raw = b["markdown"] as? String ?? (b["title"] as? [String: Any])?["markdown"] as? String ?? ""
+                if b["listStyle"] as? String == "task" { continue }
+                for l in raw.components(separatedBy: "\n") {
+                    let t = l.trimmingCharacters(in: .whitespaces)
+                    if t.range(of: "^[-*+] \\[.\\]", options: .regularExpression) != nil { continue }
+                    let head = (b["textStyle"] as? String)?.range(of: "^h[1-6]$", options: .regularExpression) != nil || t.range(of: "^#{1,6} ", options: .regularExpression) != nil
+                    let words = Self.plain(t)
+                    if !words.isEmpty { out.append(Line(text: words, heading: head)) }
+                }
+                walk(b["content"] as? [[String: Any]] ?? [])
+            }
+        }
+        walk(r["content"] as? [[String: Any]] ?? r["blocks"] as? [[String: Any]] ?? r["items"] as? [[String: Any]] ?? [])
+        return out
+    }
+    struct Line: Equatable { var text: String, heading: Bool }
+    /// The words alone, without the marks for lists, links and bold.
+    nonisolated static func plain(_ s: String) -> String {
+        var t = s
+        for (a, b) in [("^\\s*(?:>\\s*)*(?:[-*+]\\s+|\\d+[.)]\\s+|#{1,6}\\s+)?", ""), ("</?[A-Za-z][^>]*>", ""), ("!?\\[([^\\]]*)\\]\\([^)]*\\)", "$1"), ("\\*\\*|__|~~|`|==", ""), ("(^|\\s)[*_](\\S[^*_]*)[*_](?=\\s|$|[.,;:!?])", "$1$2"), ("^[-*_]{3,}$", ""), ("\\\\([^\\w\\s])", "$1")] {
+            t = t.replacingOccurrences(of: a, with: b, options: .regularExpression)
+        }
+        for (a, b) in [("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] { t = t.replacingOccurrences(of: a, with: b) }
+        return t.trimmingCharacters(in: .whitespaces)
+    }
+
     // MARK: Asking Craft
 
     private func call(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> [String: Any] {

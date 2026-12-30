@@ -68,7 +68,7 @@ struct BackPage: View {
             let most = max(60, back.sections.map { max($0.aim, $0.minutes) }.max() ?? 0)
             ForEach(back.sections) { s in
                 VStack(alignment: .leading, spacing: 0) {
-                    BarRow(area: s.area, name: s.area.name, note: s.done > 0 ? "\(s.done) done" : "", planned: s.aim, minutes: s.minutes, most: most, wide: wide, strong: true)
+                    BarRow(area: s.area, name: s.area.name, note: s.done > 0 ? "\(s.done) done" : "", planned: s.aim, minutes: s.minutes, most: most, wide: wide, strong: true).modifier(ToAhead(model: model, key: s.area.key))
                     ForEach(s.rows) { r in BackRow(row: r, color: Color(hex: s.area.color), wide: wide) { if let d = r.day { model.showWeek(of: d) } } }
                 }
             }
@@ -76,7 +76,7 @@ struct BackPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Heading("Baseline")
                     let most = max(60, back.base.filter { $0.id != Back.rest.key }.map { max($0.planned, $0.minutes) }.max() ?? 0)
-                    ForEach(back.base) { b in BarRow(area: b.area, name: b.area.name, note: "", planned: b.planned, minutes: b.minutes, most: b.id == Back.rest.key ? nil : most, wide: wide, strong: false) }
+                    ForEach(back.base) { b in BarRow(area: b.area, name: b.area.name, note: "", planned: b.planned, minutes: b.minutes, most: b.id == Back.rest.key ? nil : most, wide: wide, strong: false).modifier(ToAhead(model: model, key: b.area.key)) }
                 }
                 .padding(.top, 6)
             }
@@ -231,6 +231,18 @@ private struct BackRow: View {
         case .open: Circle().strokeBorder(color, lineWidth: 1.5).frame(width: 14, height: 14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
         case .log: Circle().fill(color).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 2 }
         case .slipped: Circle().strokeBorder(color, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2])).frame(width: 14, height: 14).opacity(0.75).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+        }
+    }
+}
+
+/// An area's bar opens its page in Ahead, when it has one.
+private struct ToAhead: ViewModifier {
+    let model: AppModel, key: String
+    @State private var over = false
+    func body(content: Content) -> some View {
+        if model.log.pages?[key] == nil { content } else {
+            Button { model.openAhead(key) } label: { content.padding(.horizontal, 8).background(Color.sky.opacity(over ? 0.08 : 0), in: .rect(cornerRadius: 9)).padding(.horizontal, -8).contentShape(.rect) }
+                .buttonStyle(.plain).focusable(false).onHover { over = $0 }.help("Where it\u{2019}s going")
         }
     }
 }

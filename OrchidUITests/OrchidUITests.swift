@@ -150,6 +150,19 @@ final class OrchidUITests: XCTestCase {
         XCTAssertFalse(title.exists)
     }
 
+    func test9Ahead() {
+        app.typeKey("3", modifierFlags: []); sleep(1); shot("50-ahead")
+        app.buttons["ahead-work"].click(); sleep(1); shot("51-ahead-work")
+        XCTAssertTrue(app.buttons["All areas"].exists)
+        app.typeKey(.rightArrow, modifierFlags: []); sleep(1); shot("52-ahead-school")
+        app.buttons["Look ahead"].click(); sleep(1); shot("53-look")
+        for _ in 0..<3 { app.typeKey(.rightArrow, modifierFlags: []); usleep(300_000) }
+        XCTAssertTrue(app.buttons["Done looking"].exists); shot("54-look-last")
+        app.buttons["Done looking"].click(); sleep(1); app.typeKey(.escape, modifierFlags: []); sleep(1); shot("55-ahead-looked")
+        app.typeKey("2", modifierFlags: []); sleep(1)
+        XCTAssertFalse(app.staticTexts["ahead-title"].exists)
+    }
+
     /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.
     func test4Google() {
         launch(["-fakeGoogle", "YES", "-defaultCalendar", "google|me@example.com|me@example.com"])
