@@ -601,6 +601,10 @@ final class AppModel {
     // MARK: Keys
 
     private func handle(_ event: NSEvent) -> Bool {
+        if let close = DayField.close {
+            guard event.keyCode == 53 else { return false }
+            close(); return true
+        }
         guard NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true else { return false }
         if NSApp.keyWindow?.firstResponder is NSText { return false }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }

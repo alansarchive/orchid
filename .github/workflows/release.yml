@@ -4,12 +4,17 @@ on:
   push:
     branches: [release]
 concurrency: { group: release }
-permissions: { contents: write }
+permissions: { contents: write, actions: read }
 jobs:
   beta:
     runs-on: macos-26
     timeout-minutes: 15
     steps:
+      - name: Only a version whose tests passed
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          N=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+          [ "$N" -gt 0 ] || { echo "error: $GITHUB_SHA has no passed test run"; exit 1; }
       - uses: actions/checkout@v4
       - run: |
           set -eo pipefail

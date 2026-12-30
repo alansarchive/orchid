@@ -7,6 +7,8 @@ struct DayField: View {
     let from: Date
     @State private var open = false
     @State private var over = false
+    /// Closes the calendar that's open, so Esc shuts that and not the event under it.
+    static var close: (() -> Void)?
     var body: some View {
         Button { open = true } label: {
             Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())).lineLimit(1).fixedSize().monospacedDigit()
@@ -18,6 +20,7 @@ struct DayField: View {
         .popover(isPresented: $open, arrowEdge: .bottom) {
             DatePicker(label, selection: Binding(get: { date }, set: { date = $0; open = false }), in: from..., displayedComponents: .date)
                 .datePickerStyle(.graphical).labelsHidden().environment(\.font, nil).padding(10)
+                .onAppear { Self.close = { open = false } }.onDisappear { Self.close = nil }
         }
     }
 }
