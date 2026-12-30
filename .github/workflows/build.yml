@@ -1,6 +1,10 @@
 name: Build
 on:
   workflow_dispatch:
+    # A few tests again and again on one Mac. Such a run never counts as passed, so it can't be released.
+    inputs:
+      only: { description: "Only these tests, split by spaces", default: "" }
+      times: { description: "How often", default: "5" }
   push:
     branches-ignore: [release, updates]
     paths: ["Orchid/**", "OrchidUITests/**", "Tools/**", "Config/**", "Orchid.xcodeproj/**", ".github/workflows/build.yml"]
@@ -14,18 +18,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { part: events, tests: "test2DragMakesAnEvent test4Google test5ResizeAndBubble test6Playful test7QuickAndNarrow" }
-          - { part: views, tests: "test1Views test3Present test8Back test9Ahead" }
+        include: >-
+          ${{ fromJSON(inputs.only && '[{ "part": "try", "tests": "" }]' || '[
+          { "part": "events", "tests": "test2DragMakesAnEvent test4Google test5ResizeAndBubble test6Playful test7QuickAndNarrow" },
+          { "part": "views", "tests": "test1Views test3Present test8Back test9Ahead" }
+          ]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Build and test Orchid Beta
+        env: { ASKED: "${{ inputs.only }}", TIMES: "${{ inputs.times }}" }
         run: |
           set -o pipefail
-          for t in $(grep -oE 'func test[0-9A-Za-z]+' OrchidUITests/OrchidUITests.swift | cut -c6-); do grep -q "tests:.*[\" ]$t[\" ]" .github/workflows/build.yml || { echo "error: $t is in no part"; exit 1; }; done
-          ONLY=(); for t in ${{ matrix.tests }}; do ONLY+=("-only-testing:OrchidUITests/OrchidUITests/$t"); done
+          for t in $(grep -oE 'func test[0-9A-Za-z]+' OrchidUITests/OrchidUITests.swift | cut -c6-); do grep -q "\"tests\":.*[\" ]$t[\" ]" .github/workflows/build.yml || { echo "error: $t is in no part"; exit 1; }; done
+          ONLY=(); for t in ${{ matrix.part == 'try' && '$ASKED' || matrix.tests }}; do ONLY+=("-only-testing:OrchidUITests/OrchidUITests/$t"); done
           python3 Tools/fake_google.py > /tmp/google.txt 2>&1 &
-          xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 "${ONLY[@]}" test > /tmp/log.txt 2>&1 && R=0 || R=$?
+          xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 "${ONLY[@]}" ${{ matrix.part == 'try' && '-test-iterations $TIMES' || '' }} test > /tmp/log.txt 2>&1 && R=0 || R=$?
           grep -E "error:|\.swift.*warning:|BUILD|TEST|Test Case|xcodebuild:" /tmp/log.txt | sort -u | head -80
           cat /tmp/google.txt
           [ ${{ matrix.part }} != views ] || (D="build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta"; "$D" -demo YES -bench YES > /tmp/bench.txt 2>&1 & P=$!; for i in $(seq 100); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null; grep BENCH /tmp/bench.txt) || true
@@ -40,6 +47,7 @@ jobs:
           fi
           sed -n '/@@TREE$/,/@@TREEEND/p' /tmp/log.txt | cut -c1-180 | head -150
           for f in ~/Library/Logs/DiagnosticReports/Orchid*.ips; do [ -f "$f" ] && python3 Tools/crash.py "$f"; done
+          [ ${{ matrix.part }} != try ] || { echo "Only a try: R=$R"; exit 1; }
           exit $R
       - name: Pictures
         if: always()

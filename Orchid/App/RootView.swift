@@ -376,16 +376,12 @@ struct WindowSetup: NSViewRepresentable {
             for b in Self.all.compactMap({ w.standardWindowButton($0) }) {
                 let hide = !full && (away || seen == 0)
                 if b.isHidden != hide { b.isHidden = hide }
-                if floats, !full {
+                if b.alphaValue != seen { b.alphaValue = seen }
+                if floats, !full, !floated {
                     // They come out with the floating sidebar, also when it was still sliding away as the pointer got there.
-                    guard !floated else { continue }
-                    b.alphaValue = 0
-                    NSAnimationContext.runAnimationGroup { $0.duration = 0.15; b.animator().alphaValue = 1 }
-                } else if floated || b.alphaValue != seen {
-                    // Through the animator, so that a fade that's still going stops.
-                    NSAnimationContext.runAnimationGroup { $0.duration = 0; b.animator().alphaValue = seen }
-                    b.alphaValue = seen
-                }
+                    let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 0; a.toValue = 1; a.duration = 0.15
+                    b.layer?.add(a, forKey: "comes")
+                } else if floated, !floats || full { b.layer?.removeAnimation(forKey: "comes") }
             }
             floated = floats && !full
             guard !full else { return }
