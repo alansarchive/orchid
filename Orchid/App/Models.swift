@@ -32,7 +32,9 @@ enum Day {
         return calendar.date(bySettingHour: (minute % 1440) / 60, minute: minute % 60, second: 0, of: d) ?? d.addingTimeInterval(Double(minute % 1440) * 60)
     }
     static var today: Int { split(Date()).day }
-    static var nowMinute: Int { split(Date()).minute }
+    static var nowMinute: Int { fixed ?? split(Date()).minute }
+    /// Tests that drag on empty time need the week to open at the same place whatever the hour.
+    private static let fixed: Int? = DemoCalendarSource.isOn ? UserDefaults.standard.object(forKey: "clock").flatMap { Int("\($0)") } : nil
 }
 
 enum Clock {

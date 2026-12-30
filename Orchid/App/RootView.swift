@@ -131,6 +131,7 @@ struct PillButton: View {
         .buttonStyle(.plain).focusable(false)
         .onHover { over = $0 }
         .help(help)
+        .accessibilityLabel(title ?? help)
     }
 }
 

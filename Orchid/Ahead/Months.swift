@@ -118,7 +118,7 @@ struct MonthsAhead: View {
             var bar: CGFloat = 0
             if let end = i.end { bar = max(10, CGFloat(end - i.day) * zoom) }
             let text: CGFloat = CGFloat(i.text.count) * 7.2 + (i.approx == true ? 90 : 26)
-            let long: CGFloat = max(bar, text), r = rows.firstIndex { $0 < x - 8 } ?? rows.count
+            let long: CGFloat = max(bar, text), r = rows.firstIndex { $0 <= x - 4 } ?? rows.count
             if r == rows.count { rows.append(0) }
             rows[r] = x + long
             return Placed(id: n, item: i, x: x, width: bar, row: r)

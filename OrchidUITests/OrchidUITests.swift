@@ -45,6 +45,7 @@ final class OrchidUITests: XCTestCase {
     }
 
     func test2DragMakesAnEvent() {
+        launch(["-clock", "1640"])
         app.typeKey("t", modifierFlags: []); sleep(1)
         let title = app.textFields["Event title"].exists ? app.textFields["Event title"] : app.textViews.firstMatch
         XCTAssertFalse(title.exists)
@@ -203,7 +204,7 @@ final class OrchidUITests: XCTestCase {
     func test9Ahead() {
         app.typeKey("3", modifierFlags: []); sleep(1); shot("50-ahead")
         app.buttons["Months"].click(); sleep(1); shot("56-months")
-        app.buttons["Zoom out"].firstMatch.exists ? app.buttons["Zoom out"].firstMatch.click() : (); sleep(1); shot("57-months-out")
+        app.buttons["Zoom out"].click(); sleep(1); shot("57-months-out")
         app.typeKey(.escape, modifierFlags: []); sleep(1)
         XCTAssertTrue(app.buttons["ahead-work"].exists, "Esc goes back to the areas")
         app.buttons["ahead-work"].click(); sleep(1); shot("51-ahead-work")
@@ -224,7 +225,7 @@ final class OrchidUITests: XCTestCase {
 
     /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.
     func test4Google() {
-        launch(["-fakeGoogle", "YES", "-defaultCalendar", "google|me@example.com|me@example.com"])
+        launch(["-clock", "1640", "-fakeGoogle", "YES", "-defaultCalendar", "google|me@example.com|me@example.com"])
         app.typeKey("t", modifierFlags: []); sleep(1)
         XCTAssertTrue(block("Team sync").waitForExistence(timeout: 5))
         at(0.45, 0.88).press(forDuration: 0.1, thenDragTo: at(0.45, 0.95)); sleep(1)
