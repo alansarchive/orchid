@@ -70,7 +70,7 @@ final class Dictation {
         state = .fetching; got = 0
         work = Task {
             do {
-                try await ears.load { [weak self] p in Task { @MainActor in self?.got = max(self?.got ?? 0, p) } }
+                try await ears.load { p in Task { @MainActor in self.got = max(self.got, p) } }
                 used = Date(); state = .off
                 if !Task.isCancelled { begin() }
             } catch {
