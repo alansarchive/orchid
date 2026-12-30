@@ -127,6 +127,17 @@ final class OrchidUITests: XCTestCase {
         for _ in 0..<9 { app.typeKey("s", modifierFlags: []) }
         shot("30-mid-toggle"); sleep(1); shot("31-after-toggles")
         app.typeKey("s", modifierFlags: []); sleep(1)
+        // The window's dots go with the sidebar, however quickly it's toggled.
+        let dot = window.buttons["_XCUI:CloseWindow"]
+        XCTAssertTrue(dot.exists)
+        let home = dot.exists ? dot.frame.minX : 0
+        for _ in 0..<7 { app.typeKey("s", modifierFlags: .command) }
+        shot("30-dots-moving"); sleep(1); shot("31-dots-gone")
+        XCTAssertFalse(dot.exists && dot.isHittable, "no dots without the sidebar")
+        for _ in 0..<5 { app.typeKey("s", modifierFlags: .command) }
+        sleep(1)
+        XCTAssertTrue(dot.exists)
+        if dot.exists { XCTAssertEqual(dot.frame.minX, home, accuracy: 1, "back where they were") }
         at(0.45, 0.50).scroll(byDeltaX: 0, deltaY: 200); sleep(1); shot("32-titles")
         // Narrow, with a new event's details open.
         let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
