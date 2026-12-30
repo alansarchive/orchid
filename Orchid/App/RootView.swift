@@ -354,11 +354,11 @@ struct WindowSetup: NSViewRepresentable {
                 window = w
                 for b in Self.all.compactMap({ w.standardWindowButton($0) }) {
                     b.postsFrameChangedNotifications = true
-                    NotificationCenter.default.addObserver(self, selector: #selector(place), name: NSView.frameDidChangeNotification, object: b)
+                    NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSView.frameDidChangeNotification, object: b)
                 }
                 for n in [NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification, NSWindow.didBecomeKeyNotification] { NotificationCenter.default.addObserver(self, selector: #selector(place), name: n, object: w) }
             }
-            place()
+            place(); moved()
             guard comes, !away else { return }
             // They come out with the floating sidebar.
             for b in Self.all.compactMap({ w.standardWindowButton($0) }) {
@@ -366,8 +366,19 @@ struct WindowSetup: NSViewRepresentable {
                 NSAnimationContext.runAnimationGroup { $0.duration = 0.15; b.animator().alphaValue = 1 }
             }
         }
+        /// The window puts its dots back whenever it lays itself out, one by one, and again once they come out of hiding.
+        @objc private func moved() {
+            guard !placing else { return }
+            place()
+            guard !again else { return }
+            again = true
+            DispatchQueue.main.async { [weak self] in self?.again = false; self?.place() }
+        }
+        private var placing = false, again = false
         @objc private func place() {
-            guard let w = window else { return }
+            guard let w = window, !placing else { return }
+            placing = true
+            defer { placing = false }
             let full = w.styleMask.contains(.fullScreen), floats = out == 0 && peek, seen: CGFloat = full || floats ? 1 : out
             for b in Self.all.compactMap({ w.standardWindowButton($0) }) {
                 let hide = !full && (away || seen == 0)

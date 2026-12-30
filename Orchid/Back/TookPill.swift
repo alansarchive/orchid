@@ -5,6 +5,8 @@ struct TookPill: View {
     let model: AppModel, task: OrchidTask
     @State private var text = ""
     @State private var over = false
+    /// What's typed isn't a length.
+    @State private var wrong = false
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -19,8 +21,9 @@ struct TookPill: View {
                 PillButton(Clock.length(m), on: task.minutes > 0, help: task.minutes > 0 ? "Your guess" : "") { close { model.took(m) } }
             }
             TextField(task.minutes > 0 ? "Other" : "min", text: $text).textFieldStyle(.plain).labelsHidden().multilineTextAlignment(.center).focused($typing)
-                .frame(width: 54, height: 28).background(Color.sky.opacity(typing ? 0.24 : 0.09), in: .capsule)
-                .onSubmit { if let m = Int(text.filter(\.isNumber)), m > 0 { close { model.took(m) } } }
+                .frame(width: 54, height: 28).background((wrong ? Color(hex: "#ff4d6d") : .sky).opacity(typing || wrong ? 0.24 : 0.09), in: .capsule)
+                .onSubmit { if let m = Clock.minutes(text) { close { model.took(m) } } else if !text.isEmpty { wrong = true; typing = true } }
+                .onChange(of: text) { wrong = false }.help(wrong ? "Try 45, 1h 30 or 1:30" : "Minutes, or 1h 30")
                 .onExitCommand { close { model.asking = nil } }.accessibilityLabel("Minutes it took")
             PillButton(symbol: "xmark", help: "Skip") { close { model.asking = nil } }
         }

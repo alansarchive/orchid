@@ -49,6 +49,21 @@ enum Clock {
         let h = minutes / 60, m = minutes % 60
         return h == 0 ? "\(m)m" : m == 0 ? "\(h)h" : "\(h)h \(m)m"
     }
+    /// A length as you'd write it: 45, 45 min, 1h, 1h 30, 1:30, 1.5h or 1.5. Nothing if it isn't one.
+    static func minutes(_ text: String) -> Int? {
+        let t = text.lowercased().replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces), hour = "(?:h|hr|hrs|hours?)", min = "(?:m|min|mins|minutes?)"
+        func parts(_ p: String) -> [Double]? {
+            guard let r = try? NSRegularExpression(pattern: "^" + p + "$"), let f = r.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) else { return nil }
+            return (1..<f.numberOfRanges).map { Range(f.range(at: $0), in: t).flatMap { Double(t[$0]) } ?? 0 }
+        }
+        let found: Double? = if let p = parts("([0-9]{1,4})\\s*\(min)?") { p[0] }
+            else if let p = parts("([0-9]{1,2}):([0-5][0-9])") { p[0] * 60 + p[1] }
+            else if let p = parts("([0-9]{1,2})\\s*\(hour)\\s*([0-5]?[0-9])\\s*\(min)?") { p[0] * 60 + p[1] }
+            else if let p = parts("([0-9]{0,2}\\.[0-9]{1,2}|[0-9]{1,2})\\s*\(hour)") ?? parts("([0-9]{0,2}\\.[0-9]{1,2})") { p[0] * 60 }
+            else { nil }
+        guard let m = found.map({ Int($0.rounded()) }), m > 0, m <= 1440 else { return nil }
+        return m
+    }
 }
 
 struct Area: Codable, Identifiable, Hashable {

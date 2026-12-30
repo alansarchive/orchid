@@ -345,7 +345,9 @@ struct LookAhead: View {
                 PillButton("Close", help: "Close (Esc)") { ahead.looking = nil }
             }
             .font(Theme.text(14)).padding(EdgeInsets(top: 16, leading: 90, bottom: 16, trailing: 24))
-            Spacer(minLength: 12)
+            // A lot of words scroll here; the rows above and below stay.
+            GeometryReader { box in
+            ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 Text(asks[i]).font(Theme.text(40, .light)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("look-question")
                 if all, i == 0 { week }
@@ -357,9 +359,12 @@ struct LookAhead: View {
                     }
                 }
             }
-            .frame(maxWidth: 760, alignment: .leading).padding(.horizontal, 24)
+            .frame(maxWidth: 760, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: box.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            }
             .id(i).transition(.asymmetric(insertion: .offset(y: 14).combined(with: .opacity), removal: .identity))
-            Spacer(minLength: 12)
             HStack(spacing: 12) {
                 if i > 0 { PillButton("Back", help: "Back (←)") { go(-1) } }
                 if all, i == 0 { PillButton("See the week") { ahead.looking = nil; model.backOff = 0; model.backMonth = false; model.openBack() } }

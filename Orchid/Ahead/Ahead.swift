@@ -156,5 +156,5 @@ final class Ahead {
     private static let demo: [String: Words] = [
         "all": Words(going: ["A calmer spring, with fewer things done better."], horizon: ["More time outside."], open: ["The second club."]),
         "work": Words(going: ["A project that runs without me by summer.", "The outline is the start of that."], horizon: ["March 2027: hand over the first part", "A bigger team."], open: ["Who takes it on after me?"], now: ["Write the outline this week."], past: [.init(text: "October", heading: true), .init(text: "It was still an idea then.", heading: false)]),
-        "school": Words(going: ["Finish the seminar well and pick next year's classes."], horizon: ["Mar 5, 2027: the conference"], open: ["Is one more class too much?"])]
+        "school": Words(going: ["Finish the seminar well and pick next year's classes."], horizon: ["Mar 5, 2027: the conference"], open: ["Is one more class too much?"] + (1...12).map { "Question \($0): what would make this easier, who could help with it, and what could wait until the summer?" })]
 }

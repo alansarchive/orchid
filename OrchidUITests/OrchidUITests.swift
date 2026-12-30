@@ -65,6 +65,8 @@ final class OrchidUITests: XCTestCase {
         let made = block("Made by dragging")
         let found = made.waitForExistence(timeout: 5)
         shot("6-saved")
+        // Late at night the week opens further down.
+        if found { let y = window.frame.minY + window.frame.height * 0.62 - made.frame.midY; if abs(y) > 80 { at(0.45, 0.5).scroll(byDeltaX: 0, deltaY: y); sleep(1); shot("6-in-view") } }
         if !found { print("@@TREE\n" + app.debugDescription + "\n@@TREEEND"); return XCTFail("the new event isn't there") }
 
         let before = made.label
@@ -158,6 +160,9 @@ final class OrchidUITests: XCTestCase {
         at(0.037, 0.76).hover(); usleep(400_000); shot("24-tip")
         app.typeKey("s", modifierFlags: .command); sleep(1); shot("25-sidebar-away")
         at(0.004, 0.5).hover(); usleep(700_000); shot("26-sidebar-out")
+        let dots = ["Close", "Minimize", "Zoom", "FullScreen"].map { window.buttons["_XCUI:\($0)Window"] }.filter(\.exists).map(\.frame.midY)
+        XCTAssertGreaterThan(dots.count, 1)
+        XCTAssertLessThan((dots.max() ?? 0) - (dots.min() ?? 0), 2, "the window's dots stand in one row")
         at(0.03, 0.5).hover(); sleep(1); shot("27-sidebar-stays")
         at(0.4, 0.5).hover(); sleep(1); shot("28-sidebar-gone")
     }
@@ -168,10 +173,12 @@ final class OrchidUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Mark not done"].firstMatch.exists, "a ticked task looks ticked under Done today")
         let took = app.textFields["Minutes it took"]
         XCTAssertTrue(took.exists)
-        took.click(); app.typeText("25"); app.typeKey(.return, modifierFlags: []); sleep(1)
+        took.click(); app.typeText("soon"); app.typeKey(.return, modifierFlags: []); sleep(1); shot("39-took-wrong")
+        XCTAssertTrue(took.exists, "words that aren't a length are asked again")
+        app.typeKey("a", modifierFlags: .command); app.typeText("1h 30"); app.typeKey(.return, modifierFlags: []); sleep(1)
         XCTAssertFalse(took.exists)
         app.typeKey("1", modifierFlags: []); sleep(1); shot("40-back")
-        XCTAssertTrue(app.staticTexts["25m"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["1h 30m"].firstMatch.exists)
         let title = app.staticTexts["back-title"]
         XCTAssertTrue(title.exists)
         let now = title.value as? String ?? title.label
@@ -193,7 +200,12 @@ final class OrchidUITests: XCTestCase {
         XCTAssertTrue(app.buttons["All areas"].exists)
         app.typeKey(.rightArrow, modifierFlags: []); sleep(1); shot("52-ahead-school")
         app.buttons["Look ahead"].click(); sleep(1); shot("53-look")
-        for _ in 0..<3 { app.typeKey(.rightArrow, modifierFlags: []); usleep(300_000) }
+        for _ in 0..<2 { app.typeKey(.rightArrow, modifierFlags: []); usleep(400_000) }
+        shot("53-look-long")
+        XCTAssertTrue(app.buttons["Next"].isHittable, "a lot of words don't push Next away")
+        XCTAssertTrue(window.frame.contains(app.buttons["Next"].frame) && window.frame.contains(app.buttons["Close"].firstMatch.frame))
+        at(0.5, 0.5).scroll(byDeltaX: 0, deltaY: -900); sleep(1); shot("53-look-scrolled")
+        app.typeKey(.rightArrow, modifierFlags: []); usleep(400_000)
         XCTAssertTrue(app.buttons["Done looking"].exists); shot("54-look-last")
         app.buttons["Done looking"].click(); sleep(1); app.typeKey(.escape, modifierFlags: []); sleep(1); shot("55-ahead-looked")
         app.typeKey("2", modifierFlags: []); sleep(1)
