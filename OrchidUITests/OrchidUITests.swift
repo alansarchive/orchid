@@ -223,6 +223,14 @@ final class OrchidUITests: XCTestCase {
         app.menuButtons["45m"].firstMatch.exists ? app.menuButtons["45m"].firstMatch.click() : app.popUpButtons["45m"].firstMatch.exists ? app.popUpButtons["45m"].firstMatch.click() : app.staticTexts["45m"].firstMatch.click()
         app.menuItems["30m"].firstMatch.click(); sleep(3)
         app.buttons.matching(identifier: "Mark done").element(boundBy: 1).click(); sleep(3); shot("14-craft-after")
+        // Thousands of old tasks in one area open at once.
+        let misc = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Miscellaneous'")).firstMatch
+        if misc.exists {
+            let from = Date(); misc.click(); sleep(1); shot("14-many")
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Old note' OR value BEGINSWITH 'Old note'")).firstMatch.exists)
+            XCTAssertLessThan(Date().timeIntervalSince(from), 12, "a long list doesn't hold Orchid up")
+            misc.click(); sleep(1)
+        } else { XCTFail("no Miscellaneous") }
         // Ahead reads your pages, and only reads them.
         app.typeKey("3", modifierFlags: []); sleep(2); shot("14-ahead-craft")
         app.buttons["ahead-work"].click(); sleep(1)

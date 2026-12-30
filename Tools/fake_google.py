@@ -16,6 +16,12 @@ PEOPLE = [("Jordan Lee", "jordan@example.com"), ("Jo Park", "jo.park@example.com
 TASKS = [{"id": f"0000000{i}-0000-4000-8000-000000000000", "markdown": t, "taskInfo": {"state": "todo", **x}, "location": {"type": "document", "documentId": "d1", "title": "School"}} for i, (t, x) in enumerate([
     ("Read [chapter 4](https://example.com) - 45 min", {"scheduleDate": (datetime.now() - timedelta(hours=4)).strftime("%Y-%m-%d")}), ("Send the **draft**", {"deadlineDate": "2030-01-05"}), ("**Call the bank - 20 min**", {}), ("Run 5-10 min", {})])]
 
+# Years of old tasks, as a real Craft has: they mustn't hold anything up.
+TASKS += [{"id": f"1{i:07d}-0000-4000-8000-000000000000", "markdown": f"Old note number {i} about the reading, the hall and what to ask the office next time, with [a link](https://example.com/{i}) and   more", "taskInfo": {"state": "todo" if i % 3 else "done"},
+           "completedAt": None if i % 3 else iso(now - timedelta(days=i % 120)), "location": {"type": "document", "documentId": f"old{i % 200}", "title": f"Attic {i % 200}"}} for i in range(4000)]
+# Craft can list a repeating task twice.
+TASKS.append(TASKS[-1])
+
 def shown():
     out = [e for e in events.values() if "recurrence" not in e]
     if "UNTIL" not in series["recurrence"][0]:

@@ -313,37 +313,26 @@ final class AppModel {
         guard craft.ready, Date().timeIntervalSince(craftRead) >= seconds else { return }
         craftRead = Date()
         Task {
-            do { let items = try await craft.read(); craft.problem = nil; take(items) }
+            do { let items = try await craft.read(); craft.problem = nil; await take(items) }
             catch { craft.problem = error.localizedDescription }
         }
     }
     private func craftChanged() {
         if craft.ready { readCraft(after: 0) } else { data.tasks.removeAll { $0.craft != nil } }
     }
-    private func take(_ items: [Craft.Item]) {
-        let old = Dictionary(data.tasks.compactMap { t in t.craft.map { ($0, t) } }, uniquingKeysWith: { a, _ in a })
-        let words = (data.craftWords ?? []).compactMap { w in (try? Regex(w.words).ignoresCase()).map { ($0, w.area) } }
-        // Only areas the task panel lists, or a task would be nowhere to be seen.
-        let listed = Set(data.areas.filter(\.task).map(\.key))
-        func area(_ i: Craft.Item, _ title: String) -> String {
-            if let a = data.craftAreas?[i.docID], listed.contains(a) { return a }
-            for text in [i.doc, title] {
-                if let w = words.first(where: { text.contains($0.0) }) { return listed.contains(w.1) ? w.1 : "misc" }
-                if let a = data.areas.first(where: { $0.task && text.localizedCaseInsensitiveContains($0.name) }) { return a.key }
-            }
-            return "misc"
-        }
-        let oldest = Date().addingTimeInterval(-60 * 86_400)
-        let new = items.compactMap { i -> OrchidTask? in
-            let was = old[i.id]
-            if sending[i.id] != nil { return was }
-            // Finished ones are kept for a while, to look back on.
-            guard i.state == "todo" || (i.state == "done" && (i.finished ?? .distantPast) > oldest) else { return nil }
-            let (title, minutes) = Craft.split(i.markdown)
-            var t = OrchidTask(id: was?.id ?? UUID(uuidString: i.id) ?? UUID(), title: title, area: area(i, title), minutes: minutes, day: i.day, due: i.due, craft: i.id)
-            t.start = was?.day == i.day ? was?.start : nil
-            t.doneAt = i.state == "done" ? i.finished : nil
-            return t
+    @ObservationIgnored private var takes = 0
+    private func take(_ items: [Craft.Item]) async {
+        takes += 1
+        let mine = takes, before = data
+        let found = await Task.detached(priority: .userInitiated) { Craft.tasks(items, in: before) }.value
+        // A newer answer is on its way.
+        guard mine == takes else { return }
+        // What you changed in the meantime stays as you made it.
+        func known(_ list: [OrchidTask]) -> [String: OrchidTask] { Dictionary(list.compactMap { t in t.craft.map { ($0, t) } }, uniquingKeysWith: { a, _ in a }) }
+        let was = known(before.tasks), now = known(data.tasks)
+        let new = found.compactMap { t -> OrchidTask? in
+            guard let id = t.craft else { return nil }
+            return sending[id] != nil || now[id] != was[id] ? now[id] : t
         }
         let all = data.tasks.filter { $0.craft == nil } + new
         guard all != data.tasks else { return }
@@ -372,7 +361,7 @@ final class AppModel {
             sending[id] = sending[id].flatMap { $0 > 1 ? $0 - 1 : nil }
             craftRead = Date()
             if let p = craft.problem { problem = p; craft.problem = nil }
-            if let items { take(items) }
+            if let items { await take(items) }
         }
     }
     @ObservationIgnored private var line: Task<Void, Never>?

@@ -30,7 +30,7 @@ struct TaskPanel: View {
             if focusDay >= today { FreeLine(model: model, day: focusDay).padding(.top, 9) }
 
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 5) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     if model.filter == .today {
                         // One list, in the order of the day.
                         rows("today", open.filter(isToday).sorted { ($0.start ?? .max, $0.title) < ($1.start ?? .max, $1.title) })
@@ -54,7 +54,7 @@ struct TaskPanel: View {
                     if let p = model.craft.problem { Text(p).font(Theme.text(13)).foregroundStyle(Color(hex: "#ff9db8")).padding(12) }
                     if model.data.tasks.isEmpty { note("Press + on an area to add a task, or connect Craft in Settings, under Accounts.") }
                 }
-                .padding(EdgeInsets(top: 10, leading: 8, bottom: 40, trailing: 8))
+                .padding(EdgeInsets(top: 5, leading: 8, bottom: 40, trailing: 8))
             }
             .scrollIndicators(.never)
         }
@@ -114,10 +114,11 @@ private struct ListHead: View {
     let name: String, count: Int, color: Color, ink: Color
     var body: some View {
         HStack { Text(name); Text("\(count)").opacity(0.8) }.font(Theme.text(13, .semibold)).foregroundStyle(ink)
-            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).background(color.opacity(0.13), in: .rect(cornerRadius: 9))
+            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).background(color.opacity(0.13), in: .rect(cornerRadius: 9)).padding(.top, 5)
     }
 }
 
+/// An area's name and its tasks. They aren't in a stack of their own, so only the rows on screen are made.
 struct AreaSection: View {
     let model: AppModel
     let area: Area
@@ -128,37 +129,36 @@ struct AreaSection: View {
     @State private var title = ""
     @FocusState private var typing: Bool
 
-    var body: some View {
+    @ViewBuilder var body: some View {
         let color = Color(hex: area.color), open = !folded && (!tasks.isEmpty || adding)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                Button { withAnimation(.snappy(duration: 0.18)) { folded.toggle() } } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.mute).rotationEffect(.degrees(open ? 90 : 0)).opacity(tasks.isEmpty ? 0 : 1)
-                        RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 8, height: 8)
-                        Text(area.name).lineLimit(1)
-                        Text(tasks.isEmpty ? "No next task" : "\(tasks.count)").foregroundStyle(Color.mute).fontWeight(.medium).fixedSize()
-                        Spacer(minLength: 0)
-                        let time = tasks.reduce(0) { $0 + $1.minutes }
-                        if time > 0 { Text(Clock.length(time)).foregroundStyle(Color.mute).fontWeight(.medium).monospacedDigit().fixedSize() }
-                    }
-                    .padding(.leading, 9).frame(height: 30).contentShape(.rect)
+        HStack(spacing: 0) {
+            Button { withAnimation(.snappy(duration: 0.18)) { folded.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.mute).rotationEffect(.degrees(open ? 90 : 0)).opacity(tasks.isEmpty ? 0 : 1)
+                    RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 8, height: 8)
+                    Text(area.name).lineLimit(1)
+                    Text(tasks.isEmpty ? "No next task" : "\(tasks.count)").foregroundStyle(Color.mute).fontWeight(.medium).fixedSize()
+                    Spacer(minLength: 0)
+                    let time = tasks.reduce(0) { $0 + $1.minutes }
+                    if time > 0 { Text(Clock.length(time)).foregroundStyle(Color.mute).fontWeight(.medium).monospacedDigit().fixedSize() }
                 }
-                .buttonStyle(.plain).focusable(false)
-                Button { folded = false; adding = true; typing = true } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.mute).frame(width: 30, height: 30).contentShape(.rect) }
-                    .buttonStyle(.plain).focusable(false).help("Add a task to \(area.name)")
+                .padding(.leading, 9).frame(height: 30).contentShape(.rect)
             }
-            .font(Theme.text(13, .semibold))
-            .background(color.opacity(over ? 0.21 : 0.13), in: .rect(cornerRadius: 9))
-            .onHover { over = $0 }
-            if open {
-                ForEach(tasks) { TaskRow(model: model, task: $0) }
-                if adding {
-                    TextField("New task", text: $title).textFieldStyle(.plain).focused($typing).padding(.horizontal, 32).frame(height: 34)
-                        .onSubmit { model.addTask(title, area: area.key); if title.isEmpty { adding = false }; title = "" }
-                        .onExitCommand { adding = false; title = "" }
-                        .onChange(of: typing) { if !typing { model.addTask(title, area: area.key); title = ""; adding = false } }
-                }
+            .buttonStyle(.plain).focusable(false)
+            Button { folded = false; adding = true; typing = true } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.mute).frame(width: 30, height: 30).contentShape(.rect) }
+                .buttonStyle(.plain).focusable(false).help("Add a task to \(area.name)")
+        }
+        .font(Theme.text(13, .semibold))
+        .background(color.opacity(over ? 0.21 : 0.13), in: .rect(cornerRadius: 9))
+        .onHover { over = $0 }
+        .padding(.top, 5)
+        if open {
+            ForEach(tasks) { TaskRow(model: model, task: $0) }
+            if adding {
+                TextField("New task", text: $title).textFieldStyle(.plain).focused($typing).padding(.horizontal, 32).frame(height: 34)
+                    .onSubmit { model.addTask(title, area: area.key); if title.isEmpty { adding = false }; title = "" }
+                    .onExitCommand { adding = false; title = "" }
+                    .onChange(of: typing) { if !typing { model.addTask(title, area: area.key); title = ""; adding = false } }
             }
         }
     }
