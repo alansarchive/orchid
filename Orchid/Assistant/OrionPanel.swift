@@ -152,9 +152,9 @@ struct OrionPanel: View {
         // It stays at the newest line while answers come in and the field below grows and shrinks, until you scroll up.
         .scrollPosition($place)
         .onScrollGeometryChange(for: Spot.self) { Spot(size: $0.contentSize.height, room: $0.containerSize.height, y: $0.contentOffset.y) } action: { was, now in
-            if was.size == now.size, was.room == now.room { follow = now.end } else if follow, !now.end { place.scrollTo(edge: .bottom) }
+            if was.size == now.size, was.room == now.room { follow = now.end } else if follow, !now.end { place.scrollTo(y: now.size - now.room) } // A place, since asking for the same edge twice does nothing.
         }
-        .onChange(of: list.last?.id) { if list.last?.mine == true { follow = true; place.scrollTo(edge: .bottom) } }
+        .onChange(of: list.last?.id) { if list.last?.mine == true { follow = true } }
         .id(orion.chat.id)
     }
 

@@ -140,6 +140,7 @@ final class OrchidUITests: XCTestCase {
         XCTAssertTrue(words("meant “Hoos”").waitForExistence(timeout: 5), "what you change is learned"); sleep(3); shot("41-learned")
         app.typeText("fail"); app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'signed in to Claude' OR label CONTAINS 'signed in to Claude'")).firstMatch.waitForExistence(timeout: 10)); shot("32-not-signed-in")
+        XCTAssertTrue(words("fail").isHittable, "the newest message stays in view above the notice")
         app.typeKey(.escape, modifierFlags: []); sleep(1); shot("33-chat-closed")
         XCTAssertFalse(field.exists && field.isHittable, "Esc closes the chat")
         // Wide, with the tasks away: the calendar makes room for it.
