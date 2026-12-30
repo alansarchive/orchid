@@ -304,10 +304,12 @@ final class AppModel {
     private func take(_ items: [Craft.Item]) {
         let old = Dictionary(data.tasks.compactMap { t in t.craft.map { ($0, t) } }, uniquingKeysWith: { a, _ in a })
         let words = (data.craftWords ?? []).compactMap { w in (try? Regex(w.words).ignoresCase()).map { ($0, w.area) } }
+        // Only areas the task panel lists, or a task would be nowhere to be seen.
+        let listed = Set(data.areas.filter(\.task).map(\.key))
         func area(_ i: Craft.Item, _ title: String) -> String {
-            if let a = data.craftAreas?[i.docID] { return a }
+            if let a = data.craftAreas?[i.docID], listed.contains(a) { return a }
             for text in [i.doc, title] {
-                if let w = words.first(where: { text.contains($0.0) }) { return w.1 }
+                if let w = words.first(where: { text.contains($0.0) }) { return listed.contains(w.1) ? w.1 : "misc" }
                 if let a = data.areas.first(where: { $0.task && text.localizedCaseInsensitiveContains($0.name) }) { return a.key }
             }
             return "misc"
@@ -601,6 +603,10 @@ final class AppModel {
     // MARK: Keys
 
     private func handle(_ event: NSEvent) -> Bool {
+        if let close = DayField.close {
+            guard event.keyCode == 53 else { return false }
+            close(); return true
+        }
         guard NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true else { return false }
         if NSApp.keyWindow?.firstResponder is NSText { return false }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }

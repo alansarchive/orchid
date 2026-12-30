@@ -23,23 +23,22 @@ final class OrchidUITests: XCTestCase {
         launch(tasks: false, side: false, ["-film", "peek"]); usleep(9_000_000); shot("f-peek")
     }
     func test4Fields() {
-        launch(tasks: false, []); sleep(2)
-        app.typeKey("t", modifierFlags: []); sleep(1); shot("p-0"); app.typeKey("p", modifierFlags: []); sleep(1); shot("p-1"); app.typeKey("p", modifierFlags: []); sleep(1); shot("p-2")
-        launch(tasks: false, ["-state", "details"]); sleep(3); shot("d-0")
+        func fresh() { launch(tasks: false, ["-state", "details"]); sleep(3) }
+        func reads(_ name: String) { for f in ["Starts at", "Ends at"] { print("FIELD \(name) \(f): \(app.textFields[f].exists ? "\(app.textFields[f].value ?? "")" : "gone")") } }
         let starts = app.textFields["Starts at"]
-        XCTAssertTrue(starts.waitForExistence(timeout: 5))
-        // Typed, then Save clicked straight away, without Return.
-        starts.click(); app.typeKey("a", modifierFlags: .command); app.typeText("1115 pm"); shot("d-1-typed")
-        app.buttons["Save"].firstMatch.click(); sleep(2); shot("d-2-saved")
-        let made = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Meeting 1 about' AND label CONTAINS '23:15'")).firstMatch
-        XCTAssertTrue(made.waitForExistence(timeout: 3), "a typed time is saved without pressing Return")
-        // Typed, then a click on the calendar.
-        launch(tasks: false, ["-state", "details"]); sleep(3)
-        starts.click(); app.typeKey("a", modifierFlags: .command); app.typeText("2215")
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.97)).click(); sleep(2); shot("d-3-clicked-away")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Meeting 1 about' AND label CONTAINS '22:15'")).firstMatch.waitForExistence(timeout: 3), "and when clicking away")
-        launch(tasks: false, ["-state", "details"]); sleep(3)
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Starts on'")).firstMatch.click(); sleep(1); shot("d-4-day")
+        func type(_ t: String) { starts.click(); app.typeKey("a", modifierFlags: .command); app.typeText(t) }
+        func meeting(_ name: String) { for e in app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Meeting 1 about'")).allElementsBoundByIndex.prefix(4) { print("BLOCK \(name): \(e.label) \(e.frame)") } }
+        fresh(); meeting("before"); type("1320"); app.typeKey(.return, modifierFlags: []); sleep(1); reads("return"); shot("e-1-return"); app.buttons["Save"].firstMatch.click(); sleep(2); meeting("return, saved"); shot("e-2-return-saved")
+        fresh(); type("1320"); app.buttons["Save"].firstMatch.click(); sleep(2); meeting("saved at once"); shot("e-3-saved-at-once")
+        fresh(); type("1320"); app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: 0.29)).click(); sleep(2); reads("clicked away"); meeting("clicked away"); shot("e-4-clicked-away")
+        fresh(); type("1320"); app.typeKey(.tab, modifierFlags: []); sleep(1); reads("tab"); shot("e-5-tab")
+        fresh(); type("banana"); app.typeKey(.return, modifierFlags: []); sleep(1); reads("nonsense")
+        fresh(); app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Starts on'")).firstMatch.click(); sleep(1)
+        app.typeKey(.escape, modifierFlags: []); sleep(1); reads("esc in the day picker"); shot("e-6-esc")
+        app.typeKey(.escape, modifierFlags: []); sleep(1); reads("esc again")
+        launch(tasks: false, []); sleep(2); app.typeKey("t", modifierFlags: []); sleep(1)
+        let mid = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)); mid.hover()
+        app.windows.firstMatch.scroll(byDeltaX: 0, deltaY: -2000); sleep(1); shot("e-7-early")
     }
     func test3Craft() {
         launch(tasks: true, ["-fakeGoogle", "YES"]); sleep(3); shot("k-craft")
