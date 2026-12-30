@@ -25,35 +25,48 @@ struct DayField: View {
     }
 }
 
+/// What's typed in a field but not taken yet. Saving takes it first, however it's done, and closing drops it.
+@MainActor enum Typing {
+    static var open: [UUID: (Bool) -> Void] = [:]
+    static func finish(_ keep: Bool) { let all = open.values; open = [:]; for f in all { f(keep) } }
+}
+
 /// A time you type, in any of the usual ways: 9, 930, 9:30, 9:30 pm, 21:30. The arrows go a quarter of an hour.
 struct TimeField: View {
     let label: String
     let minute: Int
     let set: (Int) -> Void
-    @State private var text = ""
+    @State private var id = UUID()
+    /// Only while something is typed. Otherwise the field shows the event's own time, so it's never out of date.
+    @State private var typed: String?
     @State private var over = false
     @FocusState private var typing: Bool
+    private var shown: String { typed ?? Clock.short(minute) }
     var body: some View {
-        TextField(label, text: $text).textFieldStyle(.plain).labelsHidden().multilineTextAlignment(.center).monospacedDigit().focused($typing)
+        TextField(label, text: Binding(get: { shown }, set: { if $0 != shown { typed = $0; Typing.open[id] = take } }))
+            .textFieldStyle(.plain).labelsHidden().multilineTextAlignment(.center).monospacedDigit().focused($typing)
             .frame(width: Clock.uses24 ? 46 : 70).padding(.horizontal, 5).frame(height: 28)
             .background(Color.sky.opacity(typing ? 0.24 : over ? 0.16 : 0.09), in: .rect(cornerRadius: 8))
             .onHover { over = $0 }
-            .onAppear { text = Clock.short(minute) }
-            .onChange(of: minute) { if !typing { text = Clock.short(minute) } }
-            .onChange(of: typing) { if typing { DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } } else { take() } }
+            .onChange(of: minute) { if typing, typed == nil { selectAll() } }
+            .onChange(of: typing) { if typing { selectAll() } else { take(true) } }
             .onSubmit { typing = false }
-            .onExitCommand { text = Clock.short(minute); typing = false }
+            .onExitCommand { take(false); typing = false }
             .onKeyPress(.upArrow) { step(15) }
             .onKeyPress(.downArrow) { step(-15) }
+            .onDisappear { Typing.open[id] = nil }
             .accessibilityLabel(label + " at")
     }
-    private func take() {
-        if let m = Self.read(text, near: minute), m != minute { set(m) }
-        text = Clock.short(Self.read(text, near: minute) ?? minute)
+    private func selectAll() { DispatchQueue.main.async { if typing { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } } }
+    private func take(_ keep: Bool) {
+        Typing.open[id] = nil
+        guard let t = typed else { return }
+        typed = nil
+        if keep, let m = Self.read(t, near: minute) { set(m) }
     }
     private func step(_ by: Int) -> KeyPress.Result {
-        let m = ((Self.read(text, near: minute) ?? minute) + by + 1440) % 1440
-        set(m); text = Clock.short(m)
+        let m = ((Self.read(shown, near: minute) ?? minute) + by + 1440) % 1440
+        take(false); set(m)
         return .handled
     }
     /// With no AM or PM and a 12-hour clock, the half of the day it's in now stays.

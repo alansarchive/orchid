@@ -22,8 +22,8 @@ struct UpdateCard: View {
                     Text("Putting it in place").foregroundStyle(Color.mute)
                 } else {
                     PillButton("Later") { withAnimation(.snappy(duration: 0.18)) { updater.asking = false } }
-                    Button { model.finishEditing(); updater.install { model.store.flush() } } label: {
-                        Text("Update and reopen").font(Theme.text(13.5, .semibold)).foregroundStyle(Color.darkInk).padding(.horizontal, 14).frame(height: 30).background(Color.sky, in: .capsule).contentShape(.capsule)
+                    Button { updater.install { let why = await model.settle(for: 20); if why == nil { model.store.flush() }; return why } } label: {
+                        Text(updater.state == .placed ? "Reopen" : "Update and reopen").font(Theme.text(13.5, .semibold)).foregroundStyle(Color.darkInk).padding(.horizontal, 14).frame(height: 30).background(Color.sky, in: .capsule).contentShape(.capsule)
                     }.buttonStyle(.plain).focusable(false)
                 }
             }
