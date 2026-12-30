@@ -4,7 +4,7 @@ import Observation
 
 enum MainView { case week, month }
 /// The pages in the sidebar: where you've been, now, and where you're going.
-enum Place { case back, now, ahead }
+enum Place { case back, now, ahead, context }
 enum TaskFilter: String, CaseIterable { case all = "All", today = "Today", past = "Past", untimed = "No time" }
 
 @MainActor @Observable
@@ -60,6 +60,7 @@ final class AppModel {
     let ahead = Ahead()
     let updater = Updater()
     let orion = Orion()
+    let memory = Memory()
     @ObservationIgnored private var craftRead = Date.distantPast
     /// Tasks on their way to Craft. What Craft says about them has to wait.
     @ObservationIgnored private var sending: [String: Int] = [:]
@@ -139,6 +140,7 @@ final class AppModel {
         refresh(after: 180)
         updater.check()
         orion.rest(open: chatShown)
+        if chatShown || place == .context { memory.sync(after: 120) }
         if t != today { today = t; revision += 1 }
     }
 
@@ -748,6 +750,7 @@ final class AppModel {
     var backOff = 0
     func openBack() { finishEditing(); place = .back; ahead.read(self) }
     func openAhead(_ area: String? = nil) { finishEditing(); ahead.area = area; place = .ahead; ahead.read(self) }
+    func openContext() { finishEditing(); place = .context }
     func moveBack(_ by: Int) {
         let to = backOff + by
         guard to <= 0, to >= backOff || (Back.range(backOff, month: backMonth, today: today).lowerBound > (log.first ?? today)) else { return }
@@ -844,6 +847,8 @@ final class AppModel {
         case 53 where place == .ahead && !helpShown: if ahead.area != nil { ahead.area = nil } else if ahead.months { ahead.months = false } else { place = .now }; return true
         case 123 where place == .ahead: ahead.step(-1, self); return true
         case 124 where place == .ahead: ahead.step(1, self); return true
+        case 53 where place == .context && !helpShown: place = .now; return true
+        case 123 where place == .context, 124 where place == .context: return false
         case 125, 126, 51, 117, 36: if place != .now { return false }
         default: break
         }
@@ -867,15 +872,16 @@ final class AppModel {
             case "]": moveBack(1); return true
             case "w": backMonth = false; backOff = 0; return true
             case "m": backMonth = true; backOff = 0; return true
-            case "1", "2", "3", "t", "r", "c", "?": break
+            case "1", "2", "3", "4", "t", "r", "c", "?": break
             default: return false
             }
         }
-        if place == .ahead, !["1", "2", "3", "t", "r", "c", "?"].contains(key) { return false }
+        if place == .ahead || place == .context, !["1", "2", "3", "4", "t", "r", "c", "?"].contains(key) { return false }
         switch key {
         case "1": openBack()
         case "2": place = .now
         case "3": openAhead()
+        case "4": openContext()
         case " ":
             if event.isARepeat { return true }
             if view == .week, let p = grid?.pointOnNowLine() { present(from: p) }

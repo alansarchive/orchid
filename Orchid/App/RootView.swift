@@ -10,6 +10,7 @@ struct RootView: View {
             Stage(model: model, revision: model.revision, selected: model.selected, sidebar: model.sidebarShown, chat: model.chatShown, panel: model.panelShown, width: model.panelWidth, view: model.view, month: model.month, day: model.dayOpen)
             if model.place == .back { PageRoom(lead: model.lead) { BackPage(model: model) }.transition(.opacity) }
             if model.place == .ahead { PageRoom(lead: model.lead) { AheadPage(model: model) }.transition(.opacity) }
+            if model.place == .context { PageRoom(lead: model.lead) { ContextPage(model: model) }.transition(.opacity) }
             if !model.sidebarShown { SidebarEdge(model: model) }
             if model.ahead.looking != nil { LookAhead(model: model).transition(.opacity).zIndex(9) }
             if model.helpShown { HelpCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
@@ -198,6 +199,7 @@ struct Sidebar: View {
             SideButton("clock.arrow.circlepath", "Back (1)", on: model.place == .back) { model.openBack() }
             SideButton("calendar", "Calendar (2)", on: model.place == .now) { if model.place == .now { model.goToday() } else { model.place = .now } }
             SideButton("binoculars", "Ahead (3)", on: model.place == .ahead) { model.openAhead() }
+            SideButton("text.book.closed", "Context (4)", on: model.place == .context) { model.openContext() }
             SideButton("sparkles", "Orion (C)", on: false) { if model.chatShown { model.closeChat() } else { model.openChat() } }
             Spacer()
             if model.updater.state == .ready, !model.updater.asking { SideButton("arrow.down.circle.fill", "Update Orchid") { model.updater.asking = true } }
@@ -289,7 +291,7 @@ struct HelpCard: View {
     let model: AppModel
     private let rows = [("Drag", "Make an event on empty time, move one, or pull its edge"), ("Click", "Open an event or task on the right"), ("Space", "Open or close the day under your mouse"),
                         ("Red line", "Click it, or press Space on it, for Present"), ("T  W  M", "Today, week, month"), ("[  ]", "Back and forward"), ("← →", "Move between days"),
-                        ("↑ ↓", "Scroll the hours"), ("S", "Tasks"), ("C", "Chat with Orion"), ("P", "Hide or show the plan on the selected day"), ("⌘S", "Sidebar"), ("⌘Z", "Undo a calendar change"), ("Delete", "Delete the open event"), ("Esc", "Close what's open")]
+                        ("↑ ↓", "Scroll the hours"), ("S", "Tasks"), ("C", "Chat with Orion"), ("4", "What Orion knows"), ("P", "Hide or show the plan on the selected day"), ("⌘S", "Sidebar"), ("⌘Z", "Undo a calendar change"), ("Delete", "Delete the open event"), ("Esc", "Close what's open")]
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text("Keyboard and mouse").font(Theme.text(16, .semibold)).padding(.bottom, 3)

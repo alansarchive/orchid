@@ -4,7 +4,8 @@ import Observation
 /// Your Craft tasks, through the connection you make in Craft (its own link, and a key if it uses one).
 /// Craft is the record. Orchid changes four things there, and only when you do them here: done or not, the time at the
 /// end of a title, the day and the deadline. Dropping a task marks it canceled. A new one is only added
-/// when you say yes to one Orion drafted. Nothing is ever deleted.
+/// when you say yes to one Orion drafted. No task is ever deleted.
+/// The one page it writes on is "Latest rules", which Orion and the project's chat share.
 @MainActor @Observable
 final class Craft {
     struct Item {
@@ -76,6 +77,30 @@ final class Craft {
         return out
     }
     struct Line: Equatable { var text: String, heading: Bool }
+
+    // MARK: The rules Orion and the project's chat share
+
+    private static let rulesPage = "2af57c1e-a100-ae79-a42f-11706971b6e7"
+    func rules() async throws -> [(id: String, text: String)] {
+        guard !GoogleAPI.isFake else { return [] }
+        let r = try await call("/blocks?maxDepth=1&id=" + Self.rulesPage)
+        return (r["content"] as? [[String: Any]] ?? []).compactMap { b in
+            guard let id = b["id"] as? String, let t = b["markdown"] as? String else { return nil }
+            return (id, t.replacingOccurrences(of: "^\\s*[-*+]\\s+", with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+    /// Takes a line off that page, puts one at its top, or both. Both come as they are in the notes, with a dash.
+    func rule(remove old: String?, add new: String?) async throws {
+        guard !GoogleAPI.isFake else { return }
+        let now = try await rules()
+        if let new, !now.contains(where: { "- " + $0.text == new }) {
+            _ = try await call("/blocks", method: "POST", body: ["blocks": [["type": "text", "markdown": new]], "position": ["position": "start", "pageId": Self.rulesPage]])
+        }
+        if let old {
+            let ids = now.filter { "- " + $0.text == old }.map(\.id)
+            if !ids.isEmpty { _ = try await call("/blocks", method: "DELETE", body: ["blockIds": ids]) }
+        }
+    }
     /// The words alone, without the marks for lists, links and bold.
     nonisolated static func plain(_ s: String) -> String {
         var t = s

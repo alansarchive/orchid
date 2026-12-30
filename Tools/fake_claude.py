@@ -28,7 +28,7 @@ while line := sys.stdin.readline():
     m = json.loads(line)
     if m["type"] == "control_request" and m["request"]["subtype"] == "initialize":
         rpc("initialize", {"protocolVersion": "2025-11-25"}, 1)
-        if len(rpc("tools/list", {}, 2)["tools"]) != 4: bad.append("tools")
+        if len(rpc("tools/list", {}, 2)["tools"]) != 8: bad.append("tools")
         continue
     if m["type"] == "control_request":
         out({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": "s1"}); continue
@@ -49,6 +49,11 @@ while line := sys.stdin.readline():
             {"action": "change_task", "id": t["Email the registrar"][1], "day": day, "time": "07:00"},
             {"action": "change_task", "id": t["Write the project outline"][1], "minutes": 90}]})
         say("I put a walk first and the email right after it." if not no and refused and not no2 and "Walk by the lake" in made else "WRONG " + got + wrong + made); continue
+    if ask.startswith("Remember"):
+        got, no = tool("save_memory", {"note": "rules", "fact": "Walks go before nine."})
+        key, refused = tool("save_memory", {"note": "rules", "fact": "The password is hunter22"})
+        note, no2 = tool("read_memory", {"notes": ["reading-group"]})
+        say("I wrote that down." if not no and refused and "Darkness" in note and "Leave the evenings free" in said else "WRONG " + got + key + note); continue
     if ask.startswith("Tick"):
         got, no = tool("tick_task", {"id": re.search(r"\[(t\w+)\] Email the registrar", said)[1]})
         say("Done, that one is ticked." if not no and "accepted, done" in said else "WRONG " + got); continue

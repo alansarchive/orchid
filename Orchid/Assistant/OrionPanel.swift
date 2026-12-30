@@ -84,6 +84,7 @@ struct OrionPanel: View {
                 if from > 0 { Button("Show \(from) earlier") { all = true }.buttonStyle(.plain).foregroundStyle(Color.sky).frame(maxWidth: .infinity) }
                 ForEach(list[from...]) { m in
                     if m.mine || !m.text.isEmpty || m.stopped { MessageView(message: m).equatable() }
+                    if let s = m.saved { ForEach(Array(s.enumerated()), id: \.offset) { SavedRow(memory: model.memory, saved: $1) { model.openContext() } } }
                     if let d = m.drafts, !d.isEmpty { DraftCard(model: model, list: d, newest: m.id == list.last { $0.drafts?.contains { $0.state == .waiting } == true }?.id) }
                 }
                 if orion.busy, !orion.doing.isEmpty { Doing(text: orion.doing) }
@@ -111,6 +112,22 @@ struct OrionPanel: View {
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.sky.opacity(typing ? 0.45 : 0.18)).allowsHitTesting(false))
         .animation(.easeOut(duration: 0.15), value: typing)
         .padding(.horizontal, 10)
+    }
+}
+
+/// Something Orion wrote down, so it never happens behind your back.
+private struct SavedRow: View {
+    let memory: Memory, saved: Orion.Saved
+    let open: () -> Void
+    var body: some View {
+        let there = saved.raw.map { r in memory.note(saved.note)?.lines.contains { $0.raw == r } == true } ?? false
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: "text.book.closed").font(.system(size: 11)).foregroundStyle(Color.sky.opacity(there ? 1 : 0.5))
+            Text((there ? "Remembered: " : "Forgotten: ") + saved.text).font(Theme.text(13)).foregroundStyle(Color.mute).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect).onTapGesture(perform: open)
+            if there, let raw = saved.raw { PillButton(saved.old == nil ? "Forget" : "Undo", help: saved.old == nil ? "Forget this" : "Put the old line back") { memory.change(.swap(saved.note, old: raw, new: saved.old)) } }
+            else if saved.raw == nil, let old = saved.old, memory.note(saved.note)?.lines.contains(where: { $0.raw == old }) != true { PillButton("Put back") { memory.change(.add(saved.note, line: old, title: nil, about: nil)) } }
+        }
     }
 }
 

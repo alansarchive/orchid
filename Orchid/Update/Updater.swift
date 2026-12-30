@@ -22,7 +22,7 @@ final class Updater {
     nonisolated private static let key = home.appendingPathComponent(".ssh/orchid_readonly")
     nonisolated private static let folder = Store.folder.appendingPathComponent("updates", isDirectory: true)
     /// GitHub's own key, as it publishes it, so nothing can stand in for GitHub.
-    nonisolated private static let github = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
+    nonisolated static let github = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
     nonisolated private static let hosts = folder.appendingPathComponent("github_known_hosts")
     nonisolated private static let source = "git@github.com:alansarchive/orchid.git"
     nonisolated static var build: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0 }
