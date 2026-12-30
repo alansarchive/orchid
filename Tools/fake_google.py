@@ -33,6 +33,10 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0); body = json.loads(self.rfile.read(n)) if n else {}
         m = self.command
         if p[0] == "calendar" and m != "GET": print("CHANGE", m, "/".join(p[3:]), "sendUpdates=" + q.get("sendUpdates", "?"), json.dumps(body, sort_keys=True), flush=True)
+        if p[0] == "craft" and p[-1] == "blocks":
+            if m != "GET": print("CRAFT PAGE CHANGED", flush=True)
+            def b(t, **k): return {"type": "text", "id": uuid.uuid4().hex, "markdown": t, **k}
+            return self.send({"type": "page", "id": q["id"], "title": {"markdown": "A page"}, "content": [b("## Where it's going", textStyle="h2"), b("A **calmer** [spring](https://example.com)"), b("Not a thought", listStyle="task"), b("What's on the horizon", textStyle="h2"), b("- March 2027: hand it over", listStyle="bullet")]})
         if p[0] == "craft":
             if m == "PUT":
                 for t in body["tasksToUpdate"]:

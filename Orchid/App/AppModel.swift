@@ -289,7 +289,18 @@ final class AppModel {
             detail = real(data.tasks[i].day ?? -1).first { $0.id == id.uuidString }
         }
     }
-    func toggle(_ id: UUID) { change(id) { $0.doneAt = $0.doneAt == nil ? Date() : nil } }
+    func toggle(_ id: UUID) {
+        change(id) { $0.doneAt = $0.doneAt == nil ? Date() : nil }
+        guard let t = data.tasks.first(where: { $0.id == id }) else { return }
+        if t.isDone { if !presenting, (log.times[t.key]?.took ?? 0) == 0 { asking = t } } else if asking?.id == id { asking = nil }
+    }
+    /// The task that was just ticked, while Orchid asks how long it took. Craft isn't told.
+    var asking: OrchidTask?
+    func took(_ minutes: Int) {
+        guard let t = asking else { return }
+        log.times[t.key] = .init(took: min(1440, max(1, minutes)), guess: t.minutes)
+        asking = nil
+    }
 
     func addTask(_ title: String, area: String) {
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -666,7 +677,7 @@ final class AppModel {
         }
         switch event.keyCode {
         case 53: // Esc
-            if helpShown { helpShown = false } else if draft != nil || detail != nil { closePanel() } else if dayOpen { closeDay() } else if view == .month { show(.week) } else { return false }
+            if helpShown { helpShown = false } else if asking != nil { asking = nil } else if draft != nil || detail != nil { closePanel() } else if dayOpen { closeDay() } else if view == .month { show(.week) } else { return false }
             return true
         case 123: if view == .week { grid?.select(selected - 1) } else { page(-1) }; return true
         case 124: if view == .week { grid?.select(selected + 1) } else { page(1) }; return true

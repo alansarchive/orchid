@@ -34,6 +34,7 @@ jobs:
             sent 'CHANGE PATCH .*events/sync .*UNTIL='
             sent 'CRAFT .*"markdown": "Read \[chapter 4\](https://example.com) - 30 min"'
             sent 'CRAFT .*"state": "done"'
+            if grep -q 'CRAFT PAGE CHANGED' /tmp/google.txt; then echo "error: a Craft page was written to"; R=1; fi
           fi
           sed -n '/@@TREE$/,/@@TREEEND/p' /tmp/log.txt | cut -c1-180 | head -150
           for f in ~/Library/Logs/DiagnosticReports/Orchid*.ips; do [ -f "$f" ] && python3 Tools/crash.py "$f"; done

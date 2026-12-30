@@ -134,7 +134,14 @@ final class OrchidUITests: XCTestCase {
     }
 
     func test8Back() {
+        // A tick asks how long it took, and Back shows the answer.
+        app.buttons.matching(identifier: "Mark done").firstMatch.click(); sleep(1); shot("39-took")
+        let took = app.textFields["Minutes it took"]
+        XCTAssertTrue(took.exists)
+        took.click(); app.typeText("25"); app.typeKey(.return, modifierFlags: []); sleep(1)
+        XCTAssertFalse(took.exists)
         app.typeKey("1", modifierFlags: []); sleep(1); shot("40-back")
+        XCTAssertTrue(app.staticTexts["25m"].firstMatch.exists)
         let title = app.staticTexts["back-title"]
         XCTAssertTrue(title.exists)
         let now = title.value as? String ?? title.label
@@ -195,6 +202,13 @@ final class OrchidUITests: XCTestCase {
         app.menuButtons["45m"].firstMatch.exists ? app.menuButtons["45m"].firstMatch.click() : app.popUpButtons["45m"].firstMatch.exists ? app.popUpButtons["45m"].firstMatch.click() : app.staticTexts["45m"].firstMatch.click()
         app.menuItems["30m"].firstMatch.click(); sleep(3)
         app.buttons.matching(identifier: "Mark done").element(boundBy: 1).click(); sleep(3); shot("14-craft-after")
+        // Ahead reads your pages, and only reads them.
+        app.typeKey("3", modifierFlags: []); sleep(2); shot("14-ahead-craft")
+        app.buttons["ahead-work"].click(); sleep(1)
+        XCTAssertTrue(app.staticTexts["A calmer spring"].firstMatch.exists, "words without their marks")
+        XCTAssertTrue(app.staticTexts["hand it over"].firstMatch.exists, "a dated line is on the path")
+        XCTAssertFalse(app.staticTexts["Not a thought"].firstMatch.exists)
+        app.typeKey("2", modifierFlags: []); sleep(1)
 
         block("Team sync").click(); sleep(1); shot("15-series")
         app.typeKey(.escape, modifierFlags: []); sleep(1)

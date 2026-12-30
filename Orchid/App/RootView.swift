@@ -14,6 +14,7 @@ struct RootView: View {
             if model.ahead.looking != nil { LookAhead(model: model).transition(.opacity).zIndex(9) }
             if model.helpShown { HelpCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
             if model.updater.asking, !model.presenting { UpdateCard(model: model).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).transition(.opacity) }
+            if let t = model.asking, !model.presenting { TookPill(model: model, task: t).id(t.id).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).transition(.move(edge: .bottom).combined(with: .opacity)) }
             if model.presenting { PresentView(model: model).transition(.identity).zIndex(10) }
         }
         .ignoresSafeArea()
