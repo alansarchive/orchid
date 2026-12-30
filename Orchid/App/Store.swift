@@ -6,6 +6,10 @@ struct OrchidData: Codable {
     var routine: [RoutineBlock] = []
     var sleep: [SleepTimes] = []
     var tasks: [OrchidTask] = []
+    /// Which area the tasks in a Craft document belong to, by the document's id, and by words in its name or the task's.
+    var craftAreas: [String: String]?
+    var craftWords: [Words]?
+    struct Words: Codable, Hashable { var words: String, area: String }
 
     static let starterAreas = [
         Area(key: "work", name: "Work", color: "#8fd3ff", task: true),

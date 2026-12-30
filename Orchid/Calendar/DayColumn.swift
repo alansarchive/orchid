@@ -307,8 +307,12 @@ final class BlockCard: CALayer {
     }
     private(set) var titleTop: CGFloat = 0
     func keepTitle(below y: CGFloat) {
-        let r = frame, top = r.height >= 34 && r.minY < y && r.maxY > y ? max(0, min(y - r.minY, r.height - words.bounds.height)) : 0
-        if words.frame.minY != top { CATransaction.begin(); CATransaction.setDisableActions(true); words.frame.origin.y = top; CATransaction.commit() }
+        let r = frame, behind = r.minY < y && r.maxY > y, lines = words.bounds.height
+        let top = behind ? max(0, min(y - r.minY, r.height - lines)) : 0
+        // With no room for it below the pill the title goes, so no half of one is left sticking out.
+        let first = r.height < 34 ? max(0, (r.height - 15) / 2) : 3
+        let hide = behind && r.minY + top + first < y - 4
+        if words.frame.minY != top || words.isHidden != hide { CATransaction.begin(); CATransaction.setDisableActions(true); words.frame.origin.y = top; words.isHidden = hide; CATransaction.commit() }
         titleTop = top
     }
     func show(_ w: Words) {

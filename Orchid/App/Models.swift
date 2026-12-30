@@ -83,6 +83,8 @@ struct OrchidTask: Codable, Identifiable, Hashable {
     var due: Int?
     var start: Int?
     var doneAt: Date?
+    /// The task's id in Craft, when that's where it lives.
+    var craft: String?
     var isDone: Bool { doneAt != nil }
 }
 

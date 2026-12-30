@@ -43,8 +43,16 @@ final class Bench: NSObject {
             print(String(format: "BENCH %@: usual %.1f ms, 95%% %.1f ms, worst %.1f ms, missed %d of %d; own work worst %.1f ms, over 8 ms %d times", name, s[s.count / 2], s[Int(Double(s.count) * 0.95)], s.last!, s.reduce(0) { $0 + max(0, Int(($1 / pace).rounded()) - 1) }, Int(all.reduce(0, +) / pace), work.max() ?? 0, work.filter { $0 > 8 }.count))
             fflush(stdout)
         }
-        if ProcessInfo.processInfo.arguments.contains("-panels") {
-            for _ in 0..<5 { await measure("tasks panel", 0.32) { _ in model.toggleTasks() } }
+        // One motion again and again, to look at with `sample`: `-only week`, `day` or `edge`.
+        if let only = UserDefaults.standard.string(forKey: "only") {
+            if only == "day" { model.openDay(model.today); try? await Task.sleep(for: .milliseconds(500)) }
+            if only == "edge" { model.weekGrid?.willResize(); model.dayGrid?.willResize() }
+            for _ in 0..<6 {
+                if only == "edge" {
+                    await measure(only, 0.4) { i in Task { for n in 0..<24 { model.resizePanel(i % 2 == 0 ? 300 + CGFloat(n) * 6 : 438 - CGFloat(n) * 6); try? await Task.sleep(for: .milliseconds(8)) } } }
+                } else { await measure(only, 0.32) { _ in model.toggleTasks() } }
+            }
+            model.resizePanel(width)
             fflush(stdout); exit(0)
         }
         await measure("tasks panel", 0.32) { _ in model.toggleTasks() }
@@ -54,6 +62,9 @@ final class Bench: NSObject {
         await measure("tasks panel in the month", 0.32) { _ in model.toggleTasks() }
         await measure("sidebar in the month", 0.32) { _ in model.toggleSidebar() }
         await measure("next and last month", 0.32) { i in model.page(i % 2 == 0 ? 1 : -1) }
+        await measure("scrolling the month", 1) { i in
+            Task { for _ in 0..<110 { model.monthGrid?.nudge(i % 2 == 0 ? 24 : -24); try? await Task.sleep(for: .milliseconds(8)) } }
+        }
         model.show(.week)
         try? await Task.sleep(for: .milliseconds(300))
         await measure("open and close a day", 0.34) { i in if i % 2 == 0 { model.openDay(model.today) } else { model.closeDay() } }

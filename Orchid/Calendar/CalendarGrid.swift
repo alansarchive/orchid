@@ -359,6 +359,9 @@ final class CalendarGrid: NSView {
             let under = x + size.width > area - toolbarWidth - 20
             if pill.fall(to: under ? 50 : 0) { restless = true }
             pill.place(NSRect(x: x, y: 8 + pill.lift, width: size.width, height: size.height))
+            // A day that has gone past the left edge takes its pill with it, not leaving a piece beside the first day's.
+            let clear = min(1, max(0, (x + size.width) / 30))
+            if pill.alphaValue != clear { pill.alphaValue = clear }
             columns[i]?.keepTitles(below: offset.y + pill.frame.maxY + 3)
         }
         if restless, pillLink == nil {

@@ -13,6 +13,9 @@ events = {}
 series = {"id": "sync", "summary": "Team sync", "start": {"dateTime": iso(first)}, "end": {"dateTime": iso(first + timedelta(minutes=45))}, "recurrence": ["RRULE:FREQ=WEEKLY"]}
 PEOPLE = [("Jordan Lee", "jordan@example.com"), ("Jo Park", "jo.park@example.com"), ("Sam Rivera", "sam@example.com")]
 
+TASKS = [{"id": f"0000000{i}-0000-4000-8000-000000000000", "markdown": t, "taskInfo": {"state": "todo", **x}, "location": {"type": "document", "documentId": "d1", "title": "School"}} for i, (t, x) in enumerate([
+    ("Read [chapter 4](https://example.com) - 45 min", {"scheduleDate": (datetime.now() - timedelta(hours=4)).strftime("%Y-%m-%d")}), ("Send the **draft**", {"deadlineDate": "2030-01-05"})])]
+
 def shown():
     out = [e for e in events.values() if "recurrence" not in e]
     if "UNTIL" not in series["recurrence"][0]:
@@ -30,6 +33,13 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0); body = json.loads(self.rfile.read(n)) if n else {}
         m = self.command
         if p[0] == "calendar" and m != "GET": print("CHANGE", m, "/".join(p[3:]), "sendUpdates=" + q.get("sendUpdates", "?"), json.dumps(body, sort_keys=True), flush=True)
+        if p[0] == "craft":
+            if m == "PUT":
+                for t in body["tasksToUpdate"]:
+                    print("CRAFT", json.dumps(t, sort_keys=True), flush=True)
+                    k = next(x for x in TASKS if x["id"] == t["id"]); k["taskInfo"].update(t.get("taskInfo", {})); k["markdown"] = t.get("markdown", k["markdown"])
+                    if k["taskInfo"]["state"] == "done": k["completedAt"] = iso(datetime.now(timezone.utc))
+            return self.send({"items": TASKS})
         if p[0] == "places":
             return self.send({"suggestions": [{"placePrediction": {"placeId": "p1", "text": {"text": "Blue Door Books, 12 Main St"}, "structuredFormat": {"mainText": {"text": "Blue Door Books"}, "secondaryText": {"text": "12 Main St"}}}}]})
         if p[0] == "people":
@@ -47,6 +57,6 @@ class H(BaseHTTPRequestHandler):
         e = series if id == "sync" else events[id]
         for k, v in body.items(): e[k] = {a: b for a, b in v.items() if b is not None} if isinstance(v, dict) else v
         self.send(e)
-    do_GET = do_POST = do_PATCH = do_DELETE = go
+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = go
 
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else 8765), H).serve_forever()

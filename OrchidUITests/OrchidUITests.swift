@@ -23,7 +23,12 @@ final class OrchidUITests: XCTestCase {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appendingPathComponent(name + ".png"))
     }
-    private func block(_ start: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch }
+    /// The one that's on screen, when the end of a night shows on two days.
+    private func block(_ start: String) -> XCUIElement {
+        let all = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", start)), w = window.frame
+        guard all.firstMatch.exists else { return all.firstMatch }
+        return all.allElementsBoundByIndex.first { $0.frame.midY > w.minY + 60 && $0.frame.midY < w.maxY && $0.frame.midX > w.minX && $0.frame.midX < w.maxX } ?? all.firstMatch
+    }
     private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
 
     func test1Views() {
@@ -143,6 +148,13 @@ final class OrchidUITests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 5)); shot("13-ask")
         send.click(); sleep(2)
         XCTAssertTrue(block("Coffee").exists); shot("14-google")
+
+        // Craft: a time in the title and a tick go there, and come back.
+        XCTAssertTrue(app.staticTexts["Read chapter 4"].firstMatch.exists, "a Craft task's title without its link and time")
+        shot("14-craft")
+        app.menuButtons["45m"].firstMatch.exists ? app.menuButtons["45m"].firstMatch.click() : app.popUpButtons["45m"].firstMatch.exists ? app.popUpButtons["45m"].firstMatch.click() : app.staticTexts["45m"].firstMatch.click()
+        app.menuItems["30m"].firstMatch.click(); sleep(3)
+        app.buttons.matching(identifier: "Mark done").element(boundBy: 1).click(); sleep(3); shot("14-craft-after")
 
         block("Team sync").click(); sleep(1); shot("15-series")
         app.typeKey(.escape, modifierFlags: []); sleep(1)

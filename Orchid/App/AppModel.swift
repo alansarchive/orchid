@@ -48,8 +48,13 @@ final class AppModel {
     @ObservationIgnored private lazy var source = AllCalendars(mac: DemoCalendarSource.isOn ? DemoCalendarSource() : MacCalendarSource(), google: google)
     let accounts = GoogleAccounts()
     let people = People()
+    let craft = Craft()
+    @ObservationIgnored private var craftRead = Date.distantPast
+    /// Tasks on their way to Craft. What Craft says about them has to wait.
+    @ObservationIgnored private var sending: [String: Int] = [:]
     @ObservationIgnored weak var weekGrid: CalendarGrid?
     @ObservationIgnored weak var dayGrid: CalendarGrid?
+    @ObservationIgnored weak var monthGrid: MonthGrid?
     /// The calendar that's in front.
     var grid: CalendarGrid? { dayOpen ? dayGrid : weekGrid }
     @ObservationIgnored private var loaded: ClosedRange<Int>?
@@ -90,6 +95,7 @@ final class AppModel {
             }
         }
         google.onProblem = { [weak self] text in Task { @MainActor in if self?.accounts.problem != text { self?.accounts.problem = text; self?.problem = text } } }
+        craft.onChange = { [weak self] in self?.craftChanged() }
         accounts.onChange = { [weak self] in self?.accountsChanged() }
         google.use(accounts.emails)
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -97,6 +103,7 @@ final class AppModel {
         }
         access = await source.connect()
         reload()
+        readCraft(after: 0)
         if !accounts.emails.isEmpty { people.update(accounts.emails) }
     }
 
@@ -109,6 +116,7 @@ final class AppModel {
 
     /// Google doesn't tell Orchid when something changed, so it's asked again now and then.
     private func refresh(after seconds: TimeInterval) {
+        readCraft(after: min(seconds, 60))
         guard !accounts.emails.isEmpty, Date().timeIntervalSince(refreshed) > seconds, question == nil, mail == nil else { return }
         reload()
     }
@@ -123,7 +131,7 @@ final class AppModel {
     // MARK: Events
 
     /// Counts refreshes you asked for, to turn the button.
-    var refreshes = 0
+    var refreshes = 0 { didSet { readCraft(after: 0) } }
     func reload() {
         loaded = nil; refreshed = Date()
         guard access == .allowed else { return }
@@ -253,7 +261,12 @@ final class AppModel {
 
     func change(_ id: UUID, _ edit: (inout OrchidTask) -> Void) {
         guard let i = data.tasks.firstIndex(where: { $0.id == id }) else { return }
-        edit(&data.tasks[i])
+        let was = data.tasks[i]
+        var now = was
+        edit(&now)
+        guard now != was else { return }
+        data.tasks[i] = now
+        send(now, was: was)
         if detail?.task?.id == id {
             detail = real(data.tasks[i].day ?? -1).first { $0.id == id.uuidString }
         }
@@ -264,6 +277,81 @@ final class AppModel {
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         data.tasks.append(OrchidTask(title: clean, area: area))
+    }
+    /// Craft is the record for its own tasks: they're read from there, and what you change here is sent there and read back.
+    /// Only the start time is Orchid's own.
+    private func readCraft(after seconds: TimeInterval) {
+        guard craft.ready, Date().timeIntervalSince(craftRead) >= seconds else { return }
+        craftRead = Date()
+        Task {
+            do { let items = try await craft.read(); craft.problem = nil; take(items) }
+            catch { craft.problem = error.localizedDescription }
+        }
+    }
+    private func craftChanged() {
+        if craft.ready { readCraft(after: 0) } else { data.tasks.removeAll { $0.craft != nil } }
+    }
+    private func take(_ items: [Craft.Item]) {
+        let old = Dictionary(data.tasks.compactMap { t in t.craft.map { ($0, t) } }, uniquingKeysWith: { a, _ in a })
+        let words = (data.craftWords ?? []).compactMap { w in (try? Regex(w.words).ignoresCase()).map { ($0, w.area) } }
+        func area(_ i: Craft.Item, _ title: String) -> String {
+            if let a = data.craftAreas?[i.docID] { return a }
+            for text in [i.doc, title] {
+                if let w = words.first(where: { text.contains($0.0) }) { return w.1 }
+                if let a = data.areas.first(where: { $0.task && text.localizedCaseInsensitiveContains($0.name) }) { return a.key }
+            }
+            return "misc"
+        }
+        let oldest = Date().addingTimeInterval(-60 * 86_400)
+        let new = items.compactMap { i -> OrchidTask? in
+            let was = old[i.id]
+            if sending[i.id] != nil { return was }
+            // Finished ones are kept for a while, to look back on.
+            guard i.state == "todo" || (i.state == "done" && (i.finished ?? .distantPast) > oldest) else { return nil }
+            let (title, minutes) = Craft.split(i.markdown)
+            var t = OrchidTask(id: was?.id ?? UUID(uuidString: i.id) ?? UUID(), title: title, area: area(i, title), minutes: minutes, day: i.day, due: i.due, craft: i.id)
+            t.start = was?.day == i.day ? was?.start : nil
+            t.doneAt = i.state == "done" ? i.finished : nil
+            return t
+        }
+        let all = data.tasks.filter { $0.craft == nil } + new
+        guard all != data.tasks else { return }
+        data.tasks = all
+        if let id = detail?.task?.id { detail = all.first { $0.id == id }.flatMap { t in real(t.day ?? -1).first { $0.id == t.id.uuidString } } }
+    }
+    private func send(_ now: OrchidTask, was: OrchidTask) {
+        guard let id = now.craft else { return }
+        var changes: [Craft.Change] = []
+        if now.isDone != was.isDone { changes.append(.state(now.isDone ? "done" : "todo")) }
+        if now.minutes != was.minutes { changes.append(.minutes(now.minutes)) }
+        if let d = now.day, d != was.day { changes.append(.day(d)) }
+        if let d = now.due, d != was.due { changes.append(.due(d)) }
+        if !changes.isEmpty { send(id, changes) }
+    }
+    private func send(_ id: String, _ changes: [Craft.Change]) {
+        sending[id, default: 0] += 1
+        let before = line
+        line = Task {
+            // One at a time, in the order you made them.
+            await before?.value
+            var items: [Craft.Item]?
+            do { items = try await craft.write(id, changes) }
+            catch { problem = "That wasn't changed in Craft. " + error.localizedDescription; items = try? await craft.read() }
+            sending[id] = sending[id].flatMap { $0 > 1 ? $0 - 1 : nil }
+            craftRead = Date()
+            if let p = craft.problem { problem = p; craft.problem = nil }
+            if let items { take(items) }
+        }
+    }
+    @ObservationIgnored private var line: Task<Void, Never>?
+
+    /// Marks a Craft task canceled there. It isn't deleted, and Command Z brings it back.
+    func drop(_ id: UUID) {
+        guard let t = data.tasks.first(where: { $0.id == id }), let craftID = t.craft else { return }
+        data.tasks.removeAll { $0.id == id }
+        if detail?.task?.id == id { detail = nil }
+        send(craftID, [.state("canceled")])
+        remember("Undo drop") { .keep(t) }
     }
     func deleteTask(_ id: UUID) {
         data.tasks.removeAll { $0.id == id }
@@ -408,18 +496,24 @@ final class AppModel {
         }
     }
 
-    enum Reverse { case save(EventDraft), delete(EventDraft) }
+    enum Reverse { case save(EventDraft), delete(EventDraft), keep(OrchidTask) }
     @ObservationIgnored private var undos: [Reverse] = []
     private(set) var undoName: String?
     private func remember(_ name: String, _ make: () -> Reverse) { undos.append(make()); undoName = name }
     func undo() {
         guard let last = undos.popLast() else { return }
         undoName = undos.isEmpty ? nil : "Undo"
+        if case .keep(let t) = last {
+            data.tasks.append(t)
+            if let id = t.craft { send(id, [.state("todo")]) }
+            return
+        }
         Task {
             do {
                 switch last {
                 case .save(let d): _ = try await source.save(d, scope: .this)
                 case .delete(let d): try await source.delete(d, scope: .this)
+                case .keep: break
                 }
             } catch { problem = "That couldn't be undone. " + error.localizedDescription }
             reload()
