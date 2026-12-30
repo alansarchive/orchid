@@ -27,8 +27,6 @@ extension AppModel {
 struct OrionPanel: View {
     let model: AppModel
     @FocusState private var typing: Bool
-    @State private var place = ScrollPosition(edge: .bottom)
-    @State private var follow = true
     /// The oldest ones only show when you ask for them.
     @State private var all = false
     /// What you're looking for in earlier chats, while you are.
@@ -52,7 +50,7 @@ struct OrionPanel: View {
             // Its field may only just be there.
             Task { for wait in [30, 250] { try? await Task.sleep(for: .milliseconds(wait)); if model.chatShown { type() } } }
         }
-        .onChange(of: orion.chat.id) { all = false; looking = nil; follow = true }
+        .onChange(of: orion.chat.id) { all = false; looking = nil }
         .dropDestination(for: URL.self) { urls, _ in orion.attach(urls.filter(\.isFileURL)); return true } isTargeted: { over = $0 }
         .overlay {
             if over {
@@ -97,7 +95,7 @@ struct OrionPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.mute)
-                TextField("Search earlier chats", text: Binding(get: { looking ?? "" }, set: { looking = $0 })).textFieldStyle(.plain).onExitCommand { looking = nil; follow = true }
+                TextField("Search earlier chats", text: Binding(get: { looking ?? "" }, set: { looking = $0 })).textFieldStyle(.plain).onExitCommand { looking = nil }
                 PillButton(symbol: "xmark", help: "Done") { looking = nil; orion.focus += 1 }
             }
             .padding(.leading, 12).padding(.trailing, 4).frame(height: 34).background(Color.sky.opacity(0.08), in: .capsule).padding(.horizontal, 10).padding(.vertical, 8)
@@ -131,7 +129,6 @@ struct OrionPanel: View {
             if typing, let e = NSApp.keyWindow?.firstResponder as? NSTextView, e.isFieldEditor, e.string == orion.typed { e.setSelectedRange(NSRange(location: (e.string as NSString).length, length: 0)) }
         }
     }
-    private struct Spot: Equatable { var size: CGFloat, room: CGFloat, y: CGFloat; var end: Bool { y + room >= size - 12 } }
 
     private var talk: some View {
         let list = orion.chat.messages, from = all ? 0 : max(0, list.count - most)
@@ -147,14 +144,9 @@ struct OrionPanel: View {
                 if orion.busy, !orion.doing.isEmpty { Doing(text: orion.doing) }
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(StayAtEnd(mine: list.last { $0.mine }?.id))
         }
         .defaultScrollAnchor(.bottom).defaultScrollAnchor(.top, for: .alignment)
-        // It stays at the newest line while answers come in and the field below grows and shrinks, until you scroll up.
-        .scrollPosition($place)
-        .onScrollGeometryChange(for: Spot.self) { Spot(size: $0.contentSize.height, room: $0.containerSize.height, y: $0.contentOffset.y) } action: { was, now in
-            if was.size == now.size, was.room == now.room { follow = now.end } else if follow, !now.end { place.scrollTo(y: now.size - now.room) } // A place, since asking for the same edge twice does nothing.
-        }
-        .onChange(of: list.last?.id) { if list.last?.mine == true { follow = true } }
         .id(orion.chat.id)
     }
 
@@ -323,5 +315,49 @@ enum Prose {
             out.append(Line(text: (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t), mark: mark, heading: heading, depth: mark == nil ? 0 : min(3, spaces / 2)))
         }
         return out
+    }
+}
+
+/// Keeps the chat at its newest line while answers come in and the field below grows and shrinks, until you scroll up. Your own next message brings it back.
+private struct StayAtEnd: NSViewRepresentable {
+    let mine: UUID?
+    func makeNSView(context: Context) -> Watch { let v = Watch(); v.mine = mine; return v }
+    func updateNSView(_ v: Watch, context: Context) { if v.mine != mine { v.mine = mine; v.follow = true }; v.soon() }
+
+    final class Watch: NSView {
+        var mine: UUID?, follow = true
+        private var waiting = false
+        private weak var scroll: NSScrollView?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            guard window != nil, let s = enclosingScrollView else { return }
+            scroll = s
+            s.contentView.postsFrameChangedNotifications = true; s.contentView.postsBoundsChangedNotifications = true; s.documentView?.postsFrameChangedNotifications = true
+            let n = NotificationCenter.default
+            for name in [NSScrollView.didLiveScrollNotification, NSScrollView.didEndLiveScrollNotification] { n.addObserver(self, selector: #selector(scrolled), name: name, object: s) }
+            for name in [NSView.frameDidChangeNotification, NSView.boundsDidChangeNotification] { n.addObserver(self, selector: #selector(moved), name: name, object: s.contentView) }
+            if let d = s.documentView { n.addObserver(self, selector: #selector(moved), name: NSView.frameDidChangeNotification, object: d) }
+            soon()
+        }
+        private var end: CGFloat? {
+            guard let s = scroll, let d = s.documentView else { return nil }
+            return max(-s.contentInsets.top, d.frame.height - s.contentView.bounds.height + s.contentInsets.bottom)
+        }
+        /// Only your own scrolling says whether to stay.
+        @objc private func scrolled() { if let s = scroll, let end { follow = s.contentView.bounds.minY >= end - 12 } }
+        @objc private func moved() { soon() }
+        /// Right after the layout that's going on.
+        func soon() {
+            guard follow, !waiting else { return }
+            waiting = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                waiting = false
+                guard follow, let s = scroll, let end, s.contentView.bounds.minY < end - 0.5 else { return }
+                s.contentView.scroll(to: NSPoint(x: s.contentView.bounds.minX, y: end)); s.reflectScrolledClipView(s.contentView)
+            }
+        }
     }
 }
