@@ -345,8 +345,15 @@ private struct RowChoice {
             menu.addItem(item)
         }
         menu.appearance = NSAppearance(named: .darkAqua)
-        // Returns once it's closed, so `me` lives long enough.
-        withExtendedLifetime(me) { _ = menu.popUp(positioning: nil, at: point, in: nil) }
+        // After the click is over, and belonging to the window, so VoiceOver finds it too.
+        DispatchQueue.main.async {
+            // popUp returns once it's closed, so `me` lives long enough.
+            withExtendedLifetime(me) {
+                if let window = NSApp.keyWindow ?? NSApp.mainWindow, let view = window.contentView {
+                    _ = menu.popUp(positioning: nil, at: view.convert(window.convertPoint(fromScreen: point), from: nil), in: view)
+                } else { _ = menu.popUp(positioning: nil, at: point, in: nil) }
+            }
+        }
     }
     @objc private func pick(_ item: NSMenuItem) { choices[item.tag].act() }
 }
