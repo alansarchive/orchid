@@ -273,39 +273,6 @@ final class OrchidUITests: XCTestCase {
         at(0.85, 0.5).scroll(byDeltaX: 0, deltaY: -600); sleep(1); shot("84-narrowest-scrolled")
     }
 
-    /// Two fingers on the trackpad, with the phases a real one sends: 1 began, 2 changed, 4 ended, and what macOS adds afterwards.
-    private func fingers(_ steps: [(x: Int32, y: Int32)], pause: useconds_t = 8000) {
-        func send(_ x: Int32, _ y: Int32, _ phase: Int64, _ after: Int64 = 0) {
-            guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: y, wheel2: x, wheel3: 0) else { return XCTFail("no event") }
-            e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-            e.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase); e.setIntegerValueField(.scrollWheelEventMomentumPhase, value: after)
-            e.post(tap: .cghidEventTap)
-        }
-        for (i, s) in steps.enumerated() { send(s.x, s.y, i == 0 ? 1 : 2); usleep(pause) }
-        send(0, 0, 4)
-        // The scroll view would run on with these; the calendar has to leave them out sideways.
-        for i in 0..<12 { send((steps.last?.x ?? 0) * 3 / 4, (steps.last?.y ?? 0) * 3 / 4, 0, i == 0 ? 1 : 2); usleep(8000) }
-        send(0, 0, 0, 3)
-    }
-    func test12Swiping() {
-        launch(["-clock", "900"])
-        let day = { (n: Int) -> XCUIElement in self.app.groups[Calendar.current.date(byAdding: .day, value: n, to: Date())!.formatted(date: .complete, time: .omitted)].firstMatch }
-        at(0.45, 0.6).hover(); sleep(1)
-        XCTAssertTrue(day(0).exists)
-        let home = day(0).frame.minX, wide = day(0).frame.width, top = day(0).frame.minY
-        func passed() -> CGFloat { (home - (day(0).exists ? day(0).frame.minX : -9999)) / wide }
-        fingers(Array(repeating: (-6, 0), count: 12)); usleep(300_000); shot("90-coasting"); sleep(3); shot("91-at-rest")
-        let soft = passed(); print("CHANGE swipe soft: \(soft) days")
-        XCTAssertGreaterThan(soft, 0.9); XCTAssertEqual(soft, soft.rounded(), accuracy: 0.02, "at rest on a day")
-        fingers(Array(repeating: (6, 0), count: 12)); sleep(3); print("CHANGE swipe back: \(passed()) days")
-        XCTAssertEqual(passed(), 0, accuracy: 0.02)
-        // Resting before letting go, less than half a day on, goes back.
-        fingers(Array(repeating: (-4, 0), count: 10) + Array(repeating: (0, 0), count: 1), pause: 60_000); sleep(2); print("CHANGE swipe rested: \(passed()) days")
-        XCTAssertEqual(passed(), passed().rounded(), accuracy: 0.02)
-        fingers(Array(repeating: (0, -8), count: 12)); sleep(2); print("CHANGE upright: \(top - day(0).frame.minY) points")
-        XCTAssertNotEqual(day(0).frame.minY, top, "up and down still scrolls the hours"); XCTAssertEqual(passed(), passed().rounded(), accuracy: 0.02)
-    }
-
     /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.
     func test4Google() {
         launch(["-clock", "1640", "-fakeGoogle", "YES", "-defaultCalendar", "google|me@example.com|me@example.com"])

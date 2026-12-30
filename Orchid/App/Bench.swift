@@ -139,6 +139,27 @@ final class Bench: NSObject {
                 print("BENCH swipe \(name): \(Int(way.last! - way[0])) points, on a day: \(grid.restsOnDay), turned back: \(steps.contains { $0 * by < -0.5 }), steps " + steps.prefix(110).map { "\(Int($0.rounded()))" }.joined(separator: " "))
             }
         }
+        // The same through the trackpad's own events, with their phases: 1 began, 2 changed, 4 ended, and what macOS adds afterwards.
+        if let grid = model.weekGrid, let window = view.window {
+            func send(_ x: Int, _ y: Int, _ phase: Int64, _ after: Int64 = 0) async {
+                guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(y), wheel2: Int32(x), wheel3: 0) else { return }
+                e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                e.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase); e.setIntegerValueField(.scrollWheelEventMomentumPhase, value: after)
+                let on = window.convertPoint(toScreen: grid.convert(NSPoint(x: grid.bounds.midX, y: grid.bounds.midY), to: nil))
+                e.location = CGPoint(x: on.x, y: (NSScreen.screens.first?.frame.height ?? 0) - on.y)
+                e.postToPid(getpid())
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+            for (name, x, y) in [("sideways", -12, 0), ("back", 12, 0), ("up and down", 1, -9), ("sideways, a little askew", -12, 4)] {
+                let was = (grid.across, grid.hours), seen = grid.gestures
+                for i in 0..<14 { await send(x, y, i == 0 ? 1 : 2) }
+                await send(0, 0, 4)
+                for i in 0..<12 { await send(x * 3 / 4, y * 3 / 4, 0, i == 0 ? 1 : 2) }
+                await send(0, 0, 0, 3)
+                try? await Task.sleep(for: .milliseconds(2600))
+                print("BENCH trackpad \(name): \(Int(grid.across - was.0)) across, \(Int(grid.hours - was.1)) down, on a day: \(grid.restsOnDay), events seen \(grid.gestures - seen)")
+            }
+        }
         await measure("swipe and rest", 1.2) { i in
             Task { for _ in 0..<14 { model.weekGrid?.drag(i % 2 == 0 ? 16 : -16, at: CACurrentMediaTime()); try? await Task.sleep(for: .milliseconds(8)) }; model.weekGrid?.release(i % 2 == 0 ? 1800 : -1800) }
         }

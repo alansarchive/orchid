@@ -592,6 +592,7 @@ final class CalendarGrid: NSView {
     private func takes(_ e: NSEvent) -> Bool {
         guard e.window === window, inFront, ready, colW > 0, !Still.on, slide == nil, !resizing else { return false }
         if e.phase == [], e.momentumPhase == [] { return false }
+        gestures += 1
         if e.phase.contains(.mayBegin) || e.phase.contains(.began) {
             guard let root = window?.contentView, let v = root.hitTest(root.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow), v.isDescendant(of: self), !isHiddenOrHasHiddenAncestor else { way = .upright; return false }
             // Fingers on the trackpad hold the days where they are.
@@ -725,6 +726,7 @@ final class CalendarGrid: NSView {
     }
     /// As if two fingers had moved this far, for measuring.
     var restsOnDay: Bool { swipe == nil && link == nil && abs(offset.x - (offset.x / colW).rounded() * colW) < 0.6 }
+    private(set) var gestures = 0
     var across: CGFloat { offset.x }
     func nudge(_ dx: CGFloat, _ dy: CGFloat = 0) { move(to: NSPoint(x: offset.x + dx, y: offset.y + dy)) }
     var shownBlocks: Int { columns.values.reduce(0) { $0 + $1.blocks.count } }

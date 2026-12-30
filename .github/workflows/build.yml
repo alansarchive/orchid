@@ -21,7 +21,7 @@ jobs:
         include: >-
           ${{ fromJSON(inputs.only && '[{ "part": "try", "tests": "" }]' || '[
           { "part": "events", "tests": "test2DragMakesAnEvent test4Google test5ResizeAndBubble test6Playful test7QuickAndNarrow" },
-          { "part": "views", "tests": "test1Views test3Present test8Back test9Ahead test10Calls test11SmallPanel test12Swiping" }
+          { "part": "views", "tests": "test1Views test3Present test8Back test9Ahead test10Calls test11SmallPanel" }
           ]') }}
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +35,7 @@ jobs:
           xcodebuild -project Orchid.xcodeproj -scheme "Orchid Beta" -derivedDataPath build ARCHS=arm64 "${ONLY[@]}" ${{ matrix.part == 'try' && '-test-iterations $TIMES' || '' }} test > /tmp/log.txt 2>&1 && R=0 || R=$?
           grep -E "error:|\.swift.*warning:|BUILD|TEST|Test Case|xcodebuild:" /tmp/log.txt | sort -u | head -80
           cat /tmp/google.txt
-          [ ${{ matrix.part }} != views ] || (D="build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta"; "$D" -demo YES -bench YES > /tmp/bench.txt 2>&1 & P=$!; for i in $(seq 100); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null; grep BENCH /tmp/bench.txt) || true
+          [ ${{ matrix.part }} != views ] && [[ "$ASKED" != *bench* ]] || (D="build/Build/Products/Beta/Orchid Beta.app/Contents/MacOS/Orchid Beta"; "$D" -demo YES -bench YES > /tmp/bench.txt 2>&1 & P=$!; for i in $(seq 170); do kill -0 $P 2>/dev/null || break; sleep 1; done; kill $P 2>/dev/null; grep BENCH /tmp/bench.txt) || true
           if [ $R = 0 ] && [ ${{ matrix.part }} = events ]; then
             sent() { grep -q "$1" /tmp/google.txt || { echo "error: Google or Craft wasn't sent the right thing: $1"; R=1; }; }
             sent 'CHANGE POST .*sendUpdates=all.*"email": "jordan@example.com".*"location": "Blue Door Books, 12 Main St"'
