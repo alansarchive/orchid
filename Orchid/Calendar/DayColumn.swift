@@ -6,6 +6,8 @@ import IOSurface
 final class DayColumn: FlippedView {
     private(set) var day: Int
     var blocks: [Block] = [] { didSet { spoken = [] } }
+    /// Calls you can join now.
+    var live: Set<String> = [] { didSet { spoken = [] } }
     var today = false
     var past = false
     var picked = false
@@ -41,7 +43,7 @@ final class DayColumn: FlippedView {
 
     /// The same column for another day, which is quicker than a new one.
     func become(_ day: Int) {
-        self.day = day; hover = nil; lifted = nil; blocks = []; stir(nil)
+        self.day = day; hover = nil; lifted = nil; blocks = []; live = []; stir(nil)
         clear()
     }
     func clear() {
@@ -51,8 +53,8 @@ final class DayColumn: FlippedView {
         CATransaction.commit()
     }
 
-    struct Look: Equatable { var blocks: [Block], today, past, picked, big: Bool, sleep: SleepTimes? }
-    var look: Look { Look(blocks: blocks, today: today, past: past, picked: picked, big: big, sleep: sleep) }
+    struct Look: Equatable { var blocks: [Block], live: Set<String>, today, past, picked, big: Bool, sleep: SleepTimes? }
+    var look: Look { Look(blocks: blocks, live: live, today: today, past: past, picked: picked, big: big, sleep: sleep) }
 
     // MARK: Looks
 
@@ -63,7 +65,7 @@ final class DayColumn: FlippedView {
         var old = Dictionary(cards.map { ($0.block.id, $0) }, uniquingKeysWith: { a, _ in a })
         cards = blocks.map { b in
             let c = old.removeValue(forKey: b.id) ?? BlockCard(b)
-            c.dress(b)
+            c.dress(b, live: live.contains(b.id), scale: scale)
             c.opacity = b.id == lifted ? 0.35 : 1
             if c.superlayer == nil { board.addSublayer(c) }
             return c
@@ -164,7 +166,7 @@ final class DayColumn: FlippedView {
     }
     private func jobs(_ w: CGFloat) -> [BlockCard.Job] {
         cards.compactMap { c in
-            let j = BlockCard.Job(block: c.block, size: Self.rect(c.block, w).size, big: big, scale: scale, uses24: Clock.uses24)
+            let j = BlockCard.Job(block: c.block, size: Self.rect(c.block, w).size, big: big, scale: scale, uses24: Clock.uses24, live: live.contains(c.block.id))
             return c.written == j ? nil : j
         }
     }
@@ -214,6 +216,9 @@ final class DayColumn: FlippedView {
         return NSRect(x: r.minX, y: r.minY, width: big ? 34 : 22, height: min(r.height, big ? 34 : 24)).contains(p)
     }
 
+    /// On the block's Join button, with a little room around it.
+    func join(at p: NSPoint, in b: Block) -> Bool { live.contains(b.id) && BlockCard.joinRect(rect(b).size).offsetBy(dx: rect(b).minX, dy: rect(b).minY).insetBy(dx: -3, dy: -3).contains(p) }
+
     /// Which edge of a block the mouse is on, for stretching it.
     func edge(at p: NSPoint, in b: Block) -> Edge? {
         guard b.canMove, b.end <= GridMetrics.end else { return nil }
@@ -229,16 +234,22 @@ final class DayColumn: FlippedView {
     /// Kept while the blocks stay the same, because macOS doesn't hold on to the elements it is given.
     private var spoken: [NSAccessibilityElement] = []
     override func accessibilityChildren() -> [Any]? {
-        if spoken.count != blocks.count {
+        let ways = blocks.filter { live.contains($0.id) }
+        if spoken.count != blocks.count + ways.count {
             spoken = blocks.map { b in
                 let e = NSAccessibilityElement()
                 e.setAccessibilityRole(.button)
                 e.setAccessibilityLabel("\(b.title), \(Clock.range(b.start, b.end))")
                 e.setAccessibilityParent(self)
                 return e
+            } + ways.map { b in
+                let e = NSAccessibilityElement()
+                e.setAccessibilityRole(.button); e.setAccessibilityLabel("Join \(b.title)"); e.setAccessibilityParent(self)
+                return e
             }
         }
         for (e, b) in zip(spoken, blocks) { e.setAccessibilityFrame(window?.convertToScreen(convert(rect(b), to: nil)) ?? .zero) }
+        for (e, b) in zip(spoken.dropFirst(blocks.count), ways) { let r = rect(b); e.setAccessibilityFrame(window?.convertToScreen(convert(BlockCard.joinRect(r.size).offsetBy(dx: r.minX, dy: r.minY), to: nil)) ?? .zero) }
         return spoken
     }
 
@@ -274,19 +285,38 @@ final class BlockCard: CALayer {
     private(set) var block: Block
     /// What the words on it were painted for.
     private(set) var written: Job?
-    private let words = CALayer(), strip = CALayer(), dashes = CALayer()
+    private let words = CALayer(), strip = CALayer(), dashes = CALayer(), way = CALayer()
 
     init(_ b: Block) {
         block = b
         super.init()
         cornerRadius = 6; masksToBounds = true
-        for l in [strip, dashes, words] { addSublayer(l) }
+        for l in [strip, dashes, words, way] { addSublayer(l) }
+        way.isHidden = true
     }
     override init(layer: Any) { block = (layer as! BlockCard).block; super.init(layer: layer) }
     required init?(coder: NSCoder) { fatalError() }
 
-    func dress(_ b: Block) {
+    /// The Join button sits in the bottom right corner, or takes the end of a short block's line.
+    static func joinRect(_ s: CGSize) -> CGRect {
+        let h = min(20, s.height - 4), w: CGFloat = min(42, s.width - 8)
+        return CGRect(x: s.width - w - 4, y: s.height - h - (s.height < 34 ? (s.height - h) / 2 : 4), width: w, height: h)
+    }
+    private static var buttons: [CGFloat: CGImage] = [:]
+    private static func button(_ scale: CGFloat) -> CGImage? {
+        if let b = buttons[scale] { return b }
+        let b = Painting.image(CGSize(width: 42, height: 20), scale) { s in
+            Theme.window.setFill(); NSBezierPath(roundedRect: NSRect(origin: .zero, size: s), xRadius: 10, yRadius: 10).fill()
+            let t = NSAttributedString(string: "Join", attributes: [.font: Theme.font(11.5, .bold), .foregroundColor: NSColor.white]), z = t.size()
+            t.draw(at: NSPoint(x: (s.width - z.width) / 2, y: (s.height - z.height) / 2))
+        }
+        buttons[scale] = b
+        return b
+    }
+    func dress(_ b: Block, live: Bool, scale: CGFloat) {
         block = b
+        way.isHidden = !live
+        if live { way.contents = Self.button(scale); way.contentsGravity = .resizeAspect; way.contentsScale = scale }
         let color = NSColor(hex: b.color)
         strip.isHidden = true; dashes.isHidden = !b.isRoutine
         switch b.kind {
@@ -304,6 +334,7 @@ final class BlockCard: CALayer {
             frame = r
             strip.frame = CGRect(x: 0, y: 0, width: 4, height: r.height)
             dashes.frame = bounds
+            way.frame = Self.joinRect(r.size)
         }
         keepTitle(below: y)
     }
@@ -332,7 +363,7 @@ final class BlockCard: CALayer {
 
     /// Everything the words need, taken on the main thread and painted on another.
     struct Job: Equatable {
-        let block: Block, size: CGSize, big: Bool, scale: CGFloat, uses24: Bool
+        let block: Block, size: CGSize, big: Bool, scale: CGFloat, uses24: Bool, live: Bool
 
         func paint() -> Words {
             let b = block, color = NSColor(hex: b.color)
@@ -357,7 +388,9 @@ final class BlockCard: CALayer {
             var text: [NSAttributedString.Key: Any] = [.font: Theme.font(font, b.isRoutine || b.task != nil ? .semibold : .medium), .foregroundColor: ink.withAlphaComponent(alpha), .paragraphStyle: style]
             if b.task?.isDone == true || b.event?.cancelled == true { text[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
 
-            let room = size.width - inset - 4, title = b.title as NSString
+            // A small camera at the end of the first line says there's a call; when it's time, Join is there instead.
+            let camera = b.event?.call != nil && !live && size.width > 64 && size.height > 16
+            let room = size.width - inset - 4 - (camera ? 17 : 0) - (live && short ? 46 : 0), title = b.title as NSString
             guard room > 6 else { return Words(job: self, image: nil, size: .zero, dashes: edge) }
             let hasTime = !short && (!b.isRoutine || big)
             let most = max(line, floor((size.height - pad * 2 - (hasTime ? line : 0)) / line) * line)
@@ -367,6 +400,7 @@ final class BlockCard: CALayer {
             let whole = CGSize(width: size.width, height: ceil(tall))
             let image = Painting.surface(whole, scale) { _ in
                 if let t = b.task { tick(done: t.isDone, ink: ink) }
+                if camera { film(at: NSPoint(x: size.width - 19, y: short ? size.height / 2 : pad + line / 2), ink.withAlphaComponent(0.6 * alpha)) }
                 if short {
                     title.draw(with: NSRect(x: inset, y: (size.height - line) / 2, width: room, height: line), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: text)
                     return
@@ -377,9 +411,16 @@ final class BlockCard: CALayer {
                 small[.font] = Theme.font(big ? 13 : 11); small[.foregroundColor] = ink.withAlphaComponent(0.78 * alpha); small[.strikethroughStyle] = nil
                 let one = style.mutableCopy() as! NSMutableParagraphStyle
                 one.lineBreakMode = .byTruncatingTail; small[.paragraphStyle] = one
-                (Clock.range(b.start, b.end) as NSString).draw(with: NSRect(x: inset, y: pad + h, width: room, height: line), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: small)
+                (Clock.range(b.start, b.end) as NSString).draw(with: NSRect(x: inset, y: pad + h, width: live && pad + h + line > size.height - 26 ? room - 44 : room, height: line), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: small)
             }
             return Words(job: self, image: image, size: whole, dashes: edge)
+        }
+
+        private func film(at p: NSPoint, _ ink: NSColor) {
+            ink.setFill()
+            NSBezierPath(roundedRect: NSRect(x: p.x, y: p.y - 4, width: 9, height: 8), xRadius: 2, yRadius: 2).fill()
+            let lens = NSBezierPath()
+            lens.move(to: NSPoint(x: p.x + 10, y: p.y)); lens.line(to: NSPoint(x: p.x + 14, y: p.y - 3.5)); lens.line(to: NSPoint(x: p.x + 14, y: p.y + 3.5)); lens.close(); lens.fill()
         }
 
         private func tick(done: Bool, ink: NSColor) {
@@ -501,8 +542,9 @@ final class NowPill: FlippedView {
         layer?.shadowColor = NSColor(hex: "#ff3b5c").cgColor; layer?.shadowOpacity = 0.5; layer?.shadowRadius = 5; layer?.shadowOffset = .zero
     }
     required init?(coder: NSCoder) { fatalError() }
-    func set(_ s: String) {
+    func set(_ s: String, join: Bool = false) {
         guard s != text.string else { return }
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(join ? "Join the call" : "Now, " + s)
         text = NSAttributedString(string: s, attributes: [.font: Theme.font(11, .heavy), .foregroundColor: NSColor.white])
         setFrameSize(NSSize(width: ceil(text.size().width) + 16, height: 21)); needsDisplay = true
     }

@@ -70,6 +70,7 @@ final class CalendarGrid: NSView {
         axis.build()
         nowPill.press = { [weak self] in
             guard let self else { return }
+            if let call = model.dueCall { model.join(call); return }
             model.present(from: unit(doc.convert(NSPoint(x: nowPill.frame.maxX, y: nowPill.frame.midY), from: axisClip)))
         }
         axisClip.addSubview(axis)
@@ -313,6 +314,7 @@ final class CalendarGrid: NSView {
 
     private var upcoming: ClosedRange<Int>?, telling: Task<Void, Never>?
 
+    private func joinable(_ c: DayColumn) -> Set<String> { c.day == model.today ? Set(c.blocks.filter(model.canJoin).map(\.id)) : [] }
     private func fill(_ c: DayColumn) {
         let before = c.look
         defer { if c.look != before || c.wantedWidth == 0 { c.refresh() } }
@@ -321,6 +323,7 @@ final class CalendarGrid: NSView {
         c.picked = !isDay && c.day == selected
         c.big = isDay
         c.blocks = model.blocks(c.day)
+        c.live = joinable(c)
         c.sleep = model.data.sleep.count == 7 ? model.data.sleep[Day.weekday(c.day)] : nil
     }
 
@@ -391,7 +394,10 @@ final class CalendarGrid: NSView {
         nowLine.isHidden = colW == 0
         nowLine.frame = NSRect(x: CGFloat(model.today) * colW, y: y - 8, width: colW, height: 16)
         // After midnight it's still the day before's column, so the pill says which day it really is.
-        nowPill.set((model.minute >= 1440 ? Self.weekday.string(from: Date()) + " " : "") + Clock.short(model.minute))
+        // For a call that's about to start, the time becomes a way in.
+        if let call = model.dueCall { nowPill.set(call.start > model.minute ? "Join \u{00b7} \(call.start - model.minute) min" : "Join \u{00b7} now", join: true) }
+        else { nowPill.set((model.minute >= 1440 ? Self.weekday.string(from: Date()) + " " : "") + Clock.short(model.minute)) }
+        if let c = columns[model.today] { let live = joinable(c); if live != c.live { c.live = live; c.refresh() } }
         nowPill.frame.origin = NSPoint(x: 3, y: y - nowPill.frame.height / 2 - offset.y)
         axis.near = model.minute
     }
@@ -526,6 +532,7 @@ final class CalendarGrid: NSView {
         let day = Int(p.x / colW), local = NSPoint(x: p.x - CGFloat(day) * colW, y: p.y)
         // A tick next to the line is still a tick.
         if let block = columns[day]?.block(at: local), let task = block.task, columns[day]?.tick(at: local, in: block) == true { model.toggle(task.id); return }
+        if let block = columns[day]?.block(at: local), columns[day]?.join(at: local, in: block) == true { model.join(block); return }
         if overNowLine(p) { model.present(from: unit(p)); return }
         guard let block = columns[day]?.block(at: local) else { model.finishEditing(); return }
         if block.id == Block.draftID { return }

@@ -138,8 +138,8 @@ final class OrchidUITests: XCTestCase {
         shot("30-dots-moving"); sleep(1); shot("31-dots-gone")
         XCTAssertFalse(dot.exists && dot.isHittable, "no dots without the sidebar")
         for _ in 0..<5 { app.typeKey("s", modifierFlags: .command) }
-        sleep(1)
-        XCTAssertTrue(dot.exists)
+        sleep(1); shot("31-dots-back")
+        XCTAssertTrue(dot.waitForExistence(timeout: 3), "the dots come back with the sidebar")
         if dot.exists { XCTAssertEqual(dot.frame.minX, home, accuracy: 1, "back where they were") }
         // At the left edge the sidebar floats out, and the dots with it, also right after quick toggling. A pointer that was there already has to move first.
         for _ in 0..<5 { app.typeKey("s", modifierFlags: .command) }
@@ -223,6 +223,23 @@ final class OrchidUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["ahead-title"].exists)
     }
 
+    /// A Zoom call whose link is only in the notes, four minutes from now.
+    func test10Calls() {
+        launch(["-soon", "YES", "-clock", "900"])
+        let pill = app.buttons["Join the call"].firstMatch, way = app.buttons["Join Weekly check-in"].firstMatch
+        XCTAssertTrue(pill.exists); XCTAssertTrue(way.exists); shot("60-soon")
+        let day = block("Weekly check-in"); day.click(); sleep(1); shot("61-call-details")
+        XCTAssertTrue(app.buttons["Join Zoom"].exists); XCTAssertTrue(app.buttons["Copy link"].exists)
+        app.typeKey(.escape, modifierFlags: []); sleep(1)
+        app.menuBars.menuBarItems["View"].click(); app.menuItems["Present"].click(); sleep(3); shot("62-present-call")
+        XCTAssertTrue(app.buttons["Join Zoom"].exists)
+        app.typeKey(" ", modifierFlags: []); sleep(1)
+        XCTAssertTrue(way.exists); way.click(); sleep(1); shot("63-joined")
+        XCTAssertFalse(app.buttons["Join the call"].exists, "once you've joined, the red line tells the time again")
+        XCTAssertTrue(way.exists, "the event keeps its button")
+        XCTAssertFalse(app.buttons["Join Zoom"].exists, "Join doesn't open the details")
+    }
+
     /// Needs Tools/fake_google.py running. What it was sent is checked by the workflow.
     func test4Google() {
         launch(["-clock", "1640", "-fakeGoogle", "YES", "-defaultCalendar", "google|me@example.com|me@example.com"])
@@ -244,11 +261,19 @@ final class OrchidUITests: XCTestCase {
         place.click(); sleep(1)
         // A second guest's address, left without Return.
         app.textFields["Add guests"].click(); app.typeText("sam@example.com")
+        app.buttons["Video call"].click(); sleep(1); shot("12-call-menu"); app.menuItems["Google Meet"].click(); sleep(1)
+        app.buttons["Add a reminder"].click(); sleep(1); app.menuItems["10 minutes before"].click(); sleep(1)
+        app.buttons["Time zone"].click(); sleep(1); shot("12-zones"); app.typeKey(.escape, modifierFlags: []); sleep(1)
+        shot("12-rows")
         app.buttons["Add event"].click()
         let send = app.windows.buttons["Send email"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5)); shot("13-ask")
         send.click(); sleep(2)
         XCTAssertTrue(block("Coffee").exists); shot("14-google")
+        XCTAssertTrue(app.buttons["Copy link"].waitForExistence(timeout: 15), "the new Meet's link comes by itself"); shot("14-call-ready")
+        block("Coffee").click(); sleep(1); shot("14-call-details")
+        XCTAssertTrue(app.buttons["Join Google Meet"].exists)
+        app.typeKey(.escape, modifierFlags: []); sleep(1)
 
         // Craft: a time in the title and a tick go there, and come back.
         XCTAssertTrue(app.staticTexts["Read chapter 4"].firstMatch.exists, "a Craft task's title without its link and time")

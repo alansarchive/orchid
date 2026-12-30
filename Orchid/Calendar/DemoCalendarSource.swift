@@ -20,6 +20,11 @@ final class DemoCalendarSource: CalendarSource {
         add("a", 0, 840, 900, "Dentist"); add("b", 1, 780, 870, "Design review"); add("b", 1, 810, 900, "Budget call")
         add("a", 2, 1140, 1260, "Dinner with a friend"); add("b", 3, 600, 840, "Team working session"); add("a", 4, 900, 960, "Haircut")
         add("a", 5, 1320, 1530, "Concert"); add("a", 6, 660, 675, "Quick call")
+        // A call that's about to start, and one with its link in the notes.
+        let soon = Day.nowMinute + 4
+        if ProcessInfo.processInfo.arguments.contains("-soon") {
+            drafts.append(EventDraft(eventID: "soon", title: "Weekly check-in", calendarID: "b", start: Day.moment(Day.today, soon), end: Day.moment(Day.today, soon + 45), notes: "Join here: https://us02web.zoom.us/j/1234567890?pwd=abc."))
+        }
         // Full days, for measuring.
         if Bench.isOn { for d in -30..<60 { for i in 0..<6 { add(i % 2 == 0 ? "a" : "b", d, 540 + i * 100, 600 + i * 100, "Something on \(i + 1) with a longer name") } } }
         var trip = EventDraft(eventID: "trip", title: "Holiday", calendarID: "c", start: Day.date(w + 4), end: Day.date(w + 5)); trip.allDay = true
@@ -36,7 +41,7 @@ final class DemoCalendarSource: CalendarSource {
             let at = Day.split(d.start), day = d.allDay ? Day.index(calendarDay: d.start) : at.day
             guard days.contains(day) else { return nil }
             return CalendarEvent(id: id, title: d.title, calendarID: c.id, calendarName: c.title, color: c.color, day: day, start: at.minute,
-                                 end: at.minute + Int(d.end.timeIntervalSince(d.start) / 60), allDay: d.allDay, repeats: d.repeats != .never, cancelled: false, editable: c.editable, details: d)
+                                 end: at.minute + Int(d.end.timeIntervalSince(d.start) / 60), allDay: d.allDay, repeats: d.repeats != .never, cancelled: false, editable: c.editable, details: d, call: d.call)
         }
     }
     func save(_ draft: EventDraft, scope: RepeatScope) async throws -> String {

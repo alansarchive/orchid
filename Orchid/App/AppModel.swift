@@ -56,6 +56,13 @@ final class AppModel {
     let craft = Craft()
     let ahead = Ahead()
     let updater = Updater()
+    /// Calendars whose events get a Google Meet as soon as they have guests.
+    var meetFor = Set(UserDefaults.standard.stringArray(forKey: "meetFor") ?? []) { didSet { if !DemoCalendarSource.isOn { UserDefaults.standard.set(meetFor.sorted(), forKey: "meetFor") } } }
+    /// The event whose new call link just came.
+    var callReady: CalendarEvent?
+    /// Calls you've joined, so the red line goes back to telling the time.
+    private var joined: Set<String> = []
+    @ObservationIgnored private var awaitingCall: String?
     @ObservationIgnored private var craftRead = Date.distantPast
     /// Tasks on their way to Craft. What Craft says about them has to wait.
     @ObservationIgnored private var sending: [String: Int] = [:]
@@ -146,6 +153,7 @@ final class AppModel {
         guard access == .allowed else { return }
         Task {
             calendars = await source.calendars()
+            planNudges()
             if !calendars.contains(where: { $0.id == defaultCalendar && $0.editable }) {
                 defaultCalendar = await source.defaultCalendar() ?? calendars.first { $0.editable }?.id
             }
@@ -200,6 +208,52 @@ final class AppModel {
             return g == old ? nil : g
         }.value
         if let new, !Task.isCancelled { events = new; revision += 1 }
+        if !Task.isCancelled { findCall(); planNudges() }
+    }
+
+    // MARK: Calls
+
+    /// A call you can walk into: from five minutes before until it ends.
+    func canJoin(_ b: Block) -> Bool {
+        guard b.day == today, let e = b.event, e.call != nil, !e.cancelled, !e.allDay else { return false }
+        return b.start - 5 <= minute && minute < b.end
+    }
+    private var calls: [Block] { real(today).filter { $0.event?.call != nil && $0.event?.cancelled != true }.sorted { $0.start < $1.start } }
+    /// The one the red line offers: about to start, or just started and not joined yet.
+    var dueCall: Block? { calls.last { canJoin($0) && minute < $0.start + 10 && !joined.contains($0.id) } }
+    func join(_ b: Block) { if let e = b.event, let c = e.call { join(c, as: e.details.account, id: b.id) } }
+    func join(_ c: CallLink, as account: String?, id: String?) {
+        if let id { joined.insert(id) }
+        weekGrid?.moveNow(); dayGrid?.moveNow()
+        // Tests don't leave for a browser.
+        if DemoCalendarSource.isOn { opened = c.address(as: account).absoluteString } else { NSWorkspace.shared.open(c.address(as: account)) }
+    }
+    /// What a test would have opened.
+    private(set) var opened: String?
+    /// Command J: the call that's on, or the next one today.
+    func joinNext() {
+        guard let b = calls.last(where: canJoin) ?? calls.first(where: { $0.start > minute }) else { problem = "There are no more video calls today."; return }
+        join(b)
+    }
+    func planNudges() {
+        let days = [today, today + 1, today + 2]
+        Nudges.shared.plan(days.flatMap(shown), calendars)
+    }
+    /// Google sometimes needs a few seconds to make the link.
+    private func awaitCall(_ id: String) {
+        awaitingCall = id
+        Task {
+            for wait in [3, 6, 12] {
+                try? await Task.sleep(for: .seconds(wait))
+                guard awaitingCall == id else { return }
+                reload()
+            }
+        }
+    }
+    private func findCall() {
+        guard let id = awaitingCall, let e = events.values.joined().filter({ $0.details.eventID == id || $0.details.series == id }).min(by: { $0.day < $1.day }), !e.details.meet.isEmpty else { return }
+        awaitingCall = nil
+        withAnimation(Still.on ? nil : .easeOut(duration: 0.2)) { callReady = e }
     }
 
     func area(_ key: String) -> Area {
@@ -253,7 +307,7 @@ final class AppModel {
         let from = day == today ? max(minute, wake(day)) : wake(day), to = min(1320, bed(day))
         let open = data.tasks.filter { $0.day == day && !$0.isDone && $0.minutes > 0 }
         let set = open.filter { $0.start != nil && $0.start! + $0.minutes > from }, loose = open.filter { t in !set.contains { $0.id == t.id } }.reduce(0) { $0 + $1.minutes }
-        var busy = timed(day).filter { !$0.cancelled }.map { ($0.start, $0.end) } + set.map { ($0.start!, $0.start! + $0.minutes) }
+        var busy = timed(day).filter { !$0.cancelled && $0.details.busy }.map { ($0.start, $0.end) } + set.map { ($0.start!, $0.start! + $0.minutes) }
         for b in routine(day) { busy.append((b.start, b.end)) }
         var at = from, free = 0
         for (a, b) in busy.sorted(by: { $0.0 < $1.0 }) where b > at && a < to { if a > at { free += a - at }; at = max(at, b) }
@@ -495,6 +549,7 @@ final class AppModel {
             defer { saving -= 1 }
             do {
                 let id = try await source.save(new, scope: scope)
+                if new.addMeet, new.meet.isEmpty { awaitCall(id) }
                 if let old {
                     // Undo only covers changes that can be put back exactly.
                     if scope == .this, old.repeats == .never, new.repeats == .never, !new.hasOthers, !old.hasOthers { remember("Undo change") { var back = old; back.eventID = id; back.originalStart = new.start; back.cameFrom = new.calendarID; return .save(back) } }

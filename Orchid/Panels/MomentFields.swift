@@ -5,21 +5,23 @@ struct DayField: View {
     let label: String
     @Binding var date: Date
     let from: Date
+    var zone = TimeZone.current
+    private var words: Date.FormatStyle { var f = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day(); f.timeZone = zone; return f }
     @State private var open = false
     @State private var over = false
     /// Closes the calendar that's open, so Esc shuts that and not the event under it.
     static var close: (() -> Void)?
     var body: some View {
         Button { open = true } label: {
-            Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())).lineLimit(1).fixedSize().monospacedDigit()
-                .padding(.horizontal, 10).frame(height: 28)
-                .background(Color.sky.opacity(open ? 0.24 : over ? 0.16 : 0.09), in: .rect(cornerRadius: 8)).contentShape(.rect)
+            Text(date.formatted(words)).lineLimit(1).fixedSize().monospacedDigit()
+                .padding(.horizontal, 6).frame(height: 26)
+                .background(Color.sky.opacity(open ? 0.24 : over ? 0.12 : 0), in: .rect(cornerRadius: 7)).contentShape(.rect)
         }
         .buttonStyle(.plain).focusable(false).onHover { over = $0 }
         .accessibilityLabel("\(label) on \(date.formatted(date: .complete, time: .omitted))")
         .popover(isPresented: $open, arrowEdge: .bottom) {
             DatePicker(label, selection: Binding(get: { date }, set: { date = $0; open = false }), in: from..., displayedComponents: .date)
-                .datePickerStyle(.graphical).labelsHidden().environment(\.font, nil).padding(10)
+                .datePickerStyle(.graphical).labelsHidden().environment(\.font, nil).environment(\.timeZone, zone).padding(10)
                 .onAppear { Self.close = { open = false } }.onDisappear { Self.close = nil }
         }
     }
@@ -45,8 +47,8 @@ struct TimeField: View {
     var body: some View {
         TextField(label, text: Binding(get: { shown }, set: { if $0 != shown { typed = $0; Typing.open[id] = take } }))
             .textFieldStyle(.plain).labelsHidden().multilineTextAlignment(.center).monospacedDigit().focused($typing)
-            .frame(width: Clock.uses24 ? 46 : 70).padding(.horizontal, 5).frame(height: 28)
-            .background(Color.sky.opacity(typing ? 0.24 : over ? 0.16 : 0.09), in: .rect(cornerRadius: 8))
+            .frame(width: Clock.uses24 ? 42 : 66).padding(.horizontal, 5).frame(height: 26)
+            .background(Color.sky.opacity(typing ? 0.24 : over ? 0.12 : 0), in: .rect(cornerRadius: 7))
             .onHover { over = $0 }
             .onChange(of: minute) { if typing, typed == nil { selectAll() } }
             .onChange(of: typing) { if typing { selectAll() } else { take(true) } }

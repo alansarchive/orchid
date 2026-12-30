@@ -1,4 +1,6 @@
-Months in Ahead: school terms, drafts, deadlines and decisions along one line of months. Zoom with minus and plus.
-A narrow tasks panel shows what's set on one line, and the buttons come when you point at a task.
-The tasks panel is lighter with a lot of tasks in it.
-Not here yet: task trails.
+Video calls: add a Google Meet from the event, with its link ready to copy
+Join from the event, the red line, Present, or with Command J. Zoom, Meet, Teams and Webex links count, wherever they are in the event
+A Mac notification a minute before a call, with Join on it
+The event panel is quieter, and has reminders, busy or free, and time zones
+Months in Ahead (3)
+A narrow tasks panel shows what's set on one line, with the buttons when you point at a task

@@ -21,6 +21,7 @@ struct OrchidApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
+    func applicationDidFinishLaunching(_ notification: Notification) { Nudges.shared.begin() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     /// A change on its way is waited for, and a question gets its answer first.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -53,6 +54,7 @@ struct OrchidCommands: Commands {
             Button("Today") { model.goToday() }
             Divider()
             Button("Present") { model.present() }
+            Button("Join Video Call") { model.joinNext() }.keyboardShortcut("j")
             Divider()
         }
     }

@@ -46,6 +46,13 @@ enum Clock {
         let h12 = h % 12 == 0 ? 12 : h % 12
         return (m == 0 ? "\(h12)" : String(format: "%d:%02d", h12, m)) + (h < 12 ? " AM" : " PM")
     }
+    /// 45 minutes, 1 hour, 2 days.
+    static func span(_ m: Int) -> String {
+        func n(_ v: Int, _ s: String) -> String { v == 1 ? "1 " + s : "\(v) " + s + "s" }
+        if m >= 10_080, m % 10_080 == 0 { return n(m / 10_080, "week") }
+        if m >= 1440, m % 1440 == 0 { return n(m / 1440, "day") }
+        return m >= 60 && m % 60 == 0 ? n(m / 60, "hour") : m > 60 ? length(m) : n(m, "minute")
+    }
     static func range(_ a: Int, _ b: Int) -> String { short(a) + "–" + short(b) }
     static func length(_ minutes: Int) -> String {
         let h = minutes / 60, m = minutes % 60
@@ -113,6 +120,8 @@ struct CalendarInfo: Identifiable, Hashable, Codable {
     var account: String
     var color: String
     var editable: Bool
+    /// Minutes before an event that this calendar reminds you, unless the event says otherwise.
+    var alerts: [Int]?
 }
 
 struct CalendarEvent: Identifiable, Hashable {
@@ -130,6 +139,8 @@ struct CalendarEvent: Identifiable, Hashable {
     var editable: Bool
     /// Everything the details panel shows and can change.
     var details: EventDraft
+    /// Worked out once, because the calendar asks for it often.
+    var call: CallLink?
 }
 
 enum Repeat: String, CaseIterable, Hashable {
@@ -137,6 +148,10 @@ enum Repeat: String, CaseIterable, Hashable {
     case biweekly = "Every 2 weeks", monthly = "Every month", yearly = "Every year"
     /// A rule made elsewhere that Orchid can't describe. It's kept as it is.
     case custom = "Custom"
+}
+
+enum Visibility: String, CaseIterable { case usual = "default", open = "public", closed = "private"
+    var name: String { switch self { case .usual: return "Default visibility"; case .open: return "Public"; case .closed: return "Private" } }
 }
 
 enum RepeatScope { case this, following, all }
@@ -178,6 +193,20 @@ struct EventDraft: Hashable {
     var cameFrom: String?
     /// Whether Google emails the guests about this change.
     var notify = false
+    /// A call's address that was only behind a word in the notes, so it can't be seen in them.
+    var linked = ""
+    /// False when you're free all the same.
+    var busy = true
+    var visibility = Visibility.usual
+    /// Minutes before. Nil is whatever the calendar does.
+    var alerts: [Int]?
+    /// Reminders Google sends by email. Orchid keeps them as they are.
+    var mailAlerts: [Int] = []
+    /// The time zone it was made in, when that isn't this Mac's.
+    var zone: String?
+    /// The time zone you asked to see and set the times in.
+    var shownZone: String?
+    var savedZone: String { shownZone ?? zone ?? TimeZone.current.identifier }
     var inGoogle: Bool { calendarID.hasPrefix(GoogleSource.prefix) }
     var hasOthers: Bool { guests.contains { !$0.me } }
     var isNew: Bool { eventID == nil }

@@ -315,45 +315,6 @@ struct TaskRow: View {
             .background(Color.sky.opacity(back), in: .rect(cornerRadius: 7))
             .onHover { overChip = $0 ? text : overChip == text ? nil : overChip }
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.sky.opacity(set ? 0 : 0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-            .contentShape(.rect)
-            .onTapGesture(coordinateSpace: .local) { p in
-                // Right under the button, wherever in it you clicked.
-                let m = NSEvent.mouseLocation
-                RowMenu.open(menu(), at: NSPoint(x: m.x - p.x, y: m.y - (23 - p.y) - 4))
-            }
-            .accessibilityElement(children: .ignore).accessibilityLabel(text).accessibilityAddTraits(.isButton)
-            .accessibilityAction { RowMenu.open(menu(), at: NSEvent.mouseLocation) }
+            .opensMenu(text, height: 23, menu)
     }
-}
-
-/// A menu made at the moment it opens.
-private struct RowChoice {
-    var title: String, on = false, act: () -> Void = {}
-    init(_ title: String, on: Bool = false, act: @escaping () -> Void) { self.title = title; self.on = on; self.act = act }
-    static var line: RowChoice { RowChoice("-") {} }
-}
-@MainActor private final class RowMenu: NSObject {
-    private let choices: [RowChoice]
-    private init(_ c: [RowChoice]) { choices = c }
-    static func open(_ choices: [RowChoice], at point: NSPoint) {
-        let menu = NSMenu(), me = RowMenu(choices)
-        menu.autoenablesItems = false
-        for (i, c) in choices.enumerated() {
-            if c.title == "-" { menu.addItem(.separator()); continue }
-            let item = NSMenuItem(title: c.title, action: #selector(pick(_:)), keyEquivalent: "")
-            item.target = me; item.tag = i; item.state = c.on ? .on : .off
-            menu.addItem(item)
-        }
-        menu.appearance = NSAppearance(named: .darkAqua)
-        // After the click is over, and belonging to the window, so VoiceOver finds it too.
-        DispatchQueue.main.async {
-            // popUp returns once it's closed, so `me` lives long enough.
-            withExtendedLifetime(me) {
-                if let window = NSApp.keyWindow ?? NSApp.mainWindow, let view = window.contentView {
-                    _ = menu.popUp(positioning: nil, at: view.convert(window.convertPoint(fromScreen: point), from: nil), in: view)
-                } else { _ = menu.popUp(positioning: nil, at: point, in: nil) }
-            }
-        }
-    }
-    @objc private func pick(_ item: NSMenuItem) { choices[item.tag].act() }
 }
