@@ -124,7 +124,7 @@ final class DayColumn: FlippedView {
         func shown(_ v: CGFloat) -> CGFloat { min(1, max(0, v / 40)) }
         let there = shown(x + bounds.width), new = GridMetrics.axis * (1 - shown(x))
         if alphaValue != there { alphaValue = there }
-        if new != reach { reach = new; arrangeEdges() }
+        if new != reach { reach = new; arrangeEdges(); for m in marks { m.reach = new } }
     }
     private func arrangeEdges() {
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -249,6 +249,7 @@ final class DayColumn: FlippedView {
         for (minute, wake) in [(sleep.wake, true), (sleep.bed, false)] {
             let m = SleepMark(wake: wake, minute: minute)
             m.frame = NSRect(x: 0, y: GridMetrics.y(minute) - 44, width: bounds.width, height: 60)
+            m.reach = reach
             addSubview(m); marks.append(m)
         }
     }

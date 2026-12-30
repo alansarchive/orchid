@@ -70,3 +70,6 @@ extension Color {
     static let darkInk = Color(nsColor: Theme.darkInk)
     init(hex: String) { self.init(nsColor: NSColor(hex: hex)) }
 }
+
+/// Whether the Mac asks for less motion. GitHub's Macs do, so the demo leaves it out, or its slides couldn't be seen or timed.
+enum Still { static var on: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !DemoCalendarSource.isOn } }

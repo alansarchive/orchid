@@ -62,7 +62,7 @@ final class StageView: FlippedView {
     /// Below this the panel slides over the calendar instead of taking its room.
     private var narrow: Bool { bounds.width < 720 }
     /// Never so wide that the calendar is too small for its own toolbar.
-    private var panelWidth: CGFloat { min(model.panelWidth, max(240, narrow ? bounds.width - 60 : bounds.width - (model.sidebarShown ? Theme.sidebar : Theme.gap) - 340)) }
+    private var panelWidth: CGFloat { min(model.panelWidth, max(240, narrow ? bounds.width - 60 : bounds.width - (model.sidebarShown ? Theme.sidebar : Theme.gap) - 352)) }
     private var wanted: Room {
         Room(left: model.sidebarShown ? Theme.sidebar : Theme.gap,
              right: model.panelShown && !narrow ? panelWidth : Theme.gap,

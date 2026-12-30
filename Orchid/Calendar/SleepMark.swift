@@ -23,7 +23,7 @@ final class SleepMark: NSView {
     private var still: Bool { Still.on }
 
     /// The line itself stretches with the day; its label keeps to the right.
-    private let line = CALayer(), tag = CALayer()
+    private let line = CALayer(), label = CALayer()
     private var tagWidth: CGFloat = 0
     private static var painted: [String: CGImage] = [:]
     private static func once(_ key: String, _ size: CGSize, _ paint: (CGSize) -> Void) -> CGImage? {
@@ -51,7 +51,7 @@ final class SleepMark: NSView {
         let words = (wake ? "Wake " : "Lights out ") + Clock.short(minute), color = Self.color(wake)
         let text = NSAttributedString(string: words, attributes: [.font: Theme.font(11, .bold), .foregroundColor: color]), size = text.size()
         tagWidth = ceil(size.width) + 14
-        tag.contents = Self.once("tag " + words, CGSize(width: tagWidth, height: 18)) { s in
+        label.contents = Self.once("tag " + words, CGSize(width: tagWidth, height: 18)) { s in
             let pill = NSBezierPath(roundedRect: NSRect(x: 0.5, y: 0.5, width: s.width - 1, height: 17), xRadius: 8.5, yRadius: 8.5)
             Theme.window.setFill(); pill.fill()
             color.withAlphaComponent(0.5).setStroke(); pill.stroke()
@@ -77,7 +77,7 @@ final class SleepMark: NSView {
         yawn.position = CGPoint(x: 17, y: 34 - 24.6 * 0.85); yawn.opacity = 0
         bird.addSublayer(yawn)
         drawTag(minute)
-        for l in [line, tag, glow, bird, zz] { layer?.addSublayer(l) }
+        for l in [line, label, glow, bird, zz] { layer?.addSublayer(l) }
         act()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -87,15 +87,17 @@ final class SleepMark: NSView {
         super.setFrameSize(s)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         // This view isn't flipped: the line is 16 above its bottom.
-        line.frame = CGRect(x: 0, y: 0, width: s.width, height: 32)
+        line.frame = CGRect(x: -reach, y: 0, width: s.width + reach, height: 32)
         if lineWidth == 0 || !inLiveMotion { drawLine(s.width) }
-        tag.isHidden = tagWidth + 32 > s.width
-        tag.frame = CGRect(x: s.width - 42 - tagWidth, y: 21, width: tagWidth, height: 18)
+        label.isHidden = tagWidth + 32 > s.width
+        label.frame = CGRect(x: s.width - 42 - tagWidth, y: 21, width: tagWidth, height: 18)
         bird.position = CGPoint(x: s.width - 21, y: 16 + 34 * bird.anchorPoint.y)
         zz.position = CGPoint(x: s.width - 36, y: 46)
         if glow.opacity > 0 { glow.path = Self.wave(width: s.width, y: 16, up: 1) }
         CATransaction.commit()
     }
+    /// How far the line goes on to the left, under the hour bubbles.
+    var reach: CGFloat = 0 { didSet { if reach != oldValue { CATransaction.begin(); CATransaction.setDisableActions(true); line.frame = CGRect(x: -reach, y: 0, width: bounds.width + reach, height: 32); CATransaction.commit() } } }
     /// Set while the days change width, when nothing is painted.
     var inLiveMotion = false { didSet { if !inLiveMotion, oldValue { CATransaction.begin(); CATransaction.setDisableActions(true); drawLine(bounds.width); CATransaction.commit() } } }
     /// In the day's own coordinates: on the bird, or close to its line.

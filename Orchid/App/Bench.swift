@@ -33,6 +33,7 @@ final class Bench: NSObject {
             // Counted against the screen's own pace, so a motion that's slow all the way through shows up.
             let s = all.sorted(), pace = 1000 / Double(NSScreen.main?.maximumFramesPerSecond ?? 60)
             print(String(format: "BENCH %@: usual %.1f ms, 95%% %.1f ms, worst %.1f ms, missed %d of %d", name, s[s.count / 2], s[Int(Double(s.count) * 0.95)], s.last!, s.reduce(0) { $0 + max(0, Int(($1 / pace).rounded()) - 1) }, Int(all.reduce(0, +) / pace)))
+            fflush(stdout)
         }
         if ProcessInfo.processInfo.arguments.contains("-check") {
             // How long each turn of the main thread takes, so work that would miss a 120 Hz frame shows on a 60 Hz screen too.
@@ -152,10 +153,17 @@ final class Bench: NSObject {
             }
             return
         }
+        if f == "days" {
+            for k in 0..<8 { model.openDay(model.today + k % 3); try? await Task.sleep(for: .milliseconds(k < 4 ? 900 : 150)); model.closeDay(); try? await Task.sleep(for: .milliseconds(k < 4 ? 700 : 150)) }
+            return
+        }
+        if f == "present" {
+            for _ in 0..<6 { model.present(); try? await Task.sleep(for: .milliseconds(250)); model.presenting = false; try? await Task.sleep(for: .milliseconds(250)) }
+            return
+        }
+        if f == "peek" { model.sidebarPeek = true; return }
         if f == "back" { model.toggleTasks(); try? await Task.sleep(for: .seconds(1.2)); model.toggleTasks(); try? await Task.sleep(for: .seconds(1.2)); model.toggleTasks(); return }
         if f == "tasks" { model.toggleTasks() } else { model.toggleSidebar() }
     }
 }
 
-/// GitHub's Mac has Reduce Motion switched on, so nothing would move in the check. With made-up calendars it's ignored.
-enum Still { static var on: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !DemoCalendarSource.isOn } }
