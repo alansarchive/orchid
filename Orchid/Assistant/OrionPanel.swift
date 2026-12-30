@@ -24,7 +24,7 @@ extension AppModel {
 }
 
 struct OrionPanel: View {
-    @Bindable var model: AppModel
+    let model: AppModel
     @FocusState private var typing: Bool
     /// The oldest ones only show when you ask for them.
     @State private var all = false
@@ -92,7 +92,7 @@ struct OrionPanel: View {
 
     private var field: some View {
         HStack(alignment: .bottom, spacing: 6) {
-            TextField("Ask \(Orion.name)", text: $model.orion.typed, axis: .vertical).textFieldStyle(.plain).lineLimit(1...8).focused($typing)
+            TextField("Ask \(Orion.name)", text: Bindable(orion).typed, axis: .vertical).textFieldStyle(.plain).lineLimit(1...8).focused($typing)
                 .onSubmit { orion.send(model); typing = true }
                 .padding(.vertical, 8).accessibilityLabel("Message to \(Orion.name)")
             let ready = orion.busy || !orion.typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

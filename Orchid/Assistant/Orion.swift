@@ -45,12 +45,12 @@ final class Orion {
         guard runner == nil else { return }
         do {
             problem = nil
-            var mine: OrionRunner?
-            mine = try OrionRunner(resume: chat.session) { [weak self] e in
+            weak var mine: OrionRunner?
+            let new = try OrionRunner(resume: chat.session) { [weak self] e in
                 guard let self, let mine, runner === mine else { return }
                 take(e)
             }
-            runner = mine
+            mine = new; runner = new
         } catch { problem = error.localizedDescription }
     }
     /// It isn't kept running for nothing. The conversation goes on where it was the next time you ask.
