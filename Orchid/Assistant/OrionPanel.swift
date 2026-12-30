@@ -97,7 +97,7 @@ struct OrionPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.mute)
-                TextField("Search earlier chats", text: Binding(get: { looking ?? "" }, set: { looking = $0 })).textFieldStyle(.plain).onExitCommand { looking = nil }
+                TextField("Search earlier chats", text: Binding(get: { looking ?? "" }, set: { looking = $0 })).textFieldStyle(.plain).onExitCommand { looking = nil; follow = true }
                 PillButton(symbol: "xmark", help: "Done") { looking = nil; orion.focus += 1 }
             }
             .padding(.leading, 12).padding(.trailing, 4).frame(height: 34).background(Color.sky.opacity(0.08), in: .capsule).padding(.horizontal, 10).padding(.vertical, 8)
