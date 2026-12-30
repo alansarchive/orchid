@@ -2,6 +2,7 @@ name: Build
 on:
   workflow_dispatch:
   push:
+    branches-ignore: [release, updates]
     paths: ["Orchid/**", "OrchidUITests/**", "Tools/**", "Config/**", "Orchid.xcodeproj/**", ".github/workflows/build.yml"]
 concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
