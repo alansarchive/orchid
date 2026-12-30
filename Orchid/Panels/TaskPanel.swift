@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct TaskPanel: View {
@@ -266,17 +267,17 @@ struct TaskRow: View {
     }
     @ViewBuilder private var first: some View {
         chip(task.minutes == 0 ? "Time" : Clock.length(task.minutes), set: task.minutes > 0) {
-            ForEach([15, 20, 30, 45, 60, 90, 120, 180], id: \.self) { m in Button(Clock.length(m)) { model.change(task.id) { $0.minutes = m } } }
-            if task.minutes > 0 { Divider(); Button("No time") { model.change(task.id) { $0.minutes = 0 } } }
+            [15, 20, 30, 45, 60, 90, 120, 180].map { m in Choice(Clock.length(m), on: m == task.minutes) { model.change(task.id) { $0.minutes = m } } }
+                + (task.minutes > 0 ? [.line, Choice("No time") { model.change(task.id) { $0.minutes = 0 } }] : [])
         }
-        chip(task.day.map(name) ?? "Day", set: task.day != nil, late: (task.day ?? .max) < model.today) { days { d in model.change(task.id) { $0.day = d; $0.start = nil } } }
+        chip(task.day.map(name) ?? "Day", set: task.day != nil, late: (task.day ?? .max) < model.today) { days(task.day) { d in model.change(task.id) { $0.day = d; $0.start = nil } } }
     }
     @ViewBuilder private var second: some View {
-        chip(task.due.map { "due " + name($0) } ?? "Due", set: task.due != nil, late: (task.due ?? .max) < model.today) { days { d in model.change(task.id) { $0.due = d } } }
+        chip(task.due.map { "due " + name($0) } ?? "Due", set: task.due != nil, late: (task.due ?? .max) < model.today) { days(task.due) { d in model.change(task.id) { $0.due = d } } }
         if let day = task.day {
             chip(task.start.map(Clock.short) ?? "Start", set: task.start != nil) {
-                ForEach(Array(stride(from: 480, to: 1440, by: 30)), id: \.self) { m in Button(Clock.short(m)) { model.change(task.id) { $0.start = m }; model.need(day...day) } }
-                if task.start != nil { Divider(); Button("Take off the calendar") { model.change(task.id) { $0.start = nil } } }
+                stride(from: 480, to: 1440, by: 30).map { m in Choice(Clock.short(m), on: m == task.start) { model.change(task.id) { $0.start = m }; model.need(day...day) } }
+                    + (task.start != nil ? [.line, Choice("Take off the calendar") { model.change(task.id) { $0.start = nil } }] : [])
             }
         }
     }
@@ -284,20 +285,52 @@ struct TaskRow: View {
     private func name(_ day: Int) -> String {
         switch day - model.today { case 0: return "today"; case 1: return "tmrw"; case -1: return "yesterday"; default: return Day.date(day).formatted(.dateTime.month(.abbreviated).day()) }
     }
-    @ViewBuilder private func days(_ pick: @escaping (Int?) -> Void) -> some View {
-        Button("Today") { pick(model.today) }
-        Button("Tomorrow") { pick(model.today + 1) }
-        ForEach(2..<14, id: \.self) { i in Button(Day.date(model.today + i).formatted(.dateTime.weekday().month(.abbreviated).day())) { pick(model.today + i) } }
-        // Craft has no known way to take a date off again.
-        if task.craft == nil { Divider(); Button("None") { pick(nil) } }
+    private func days(_ now: Int?, _ pick: @escaping (Int?) -> Void) -> [Choice] {
+        [Choice("Today", on: now == model.today) { pick(model.today) }, Choice("Tomorrow", on: now == model.today + 1) { pick(model.today + 1) }]
+            + (2..<14).map { i in Choice(Day.date(model.today + i).formatted(.dateTime.weekday().month(.abbreviated).day()), on: now == model.today + i) { pick(model.today + i) } }
+            // Craft has no known way to take a date off again.
+            + (task.craft == nil ? [.line, Choice("None") { pick(nil) }] : [])
     }
-    private func chip<C: View>(_ text: String, set: Bool, late: Bool = false, @ViewBuilder menu: () -> C) -> some View {
-        Menu { menu() } label: { Text(text).font(Theme.text(12.5, .medium)).monospacedDigit() }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().focusable(false)
+    /// The menu is only made when it's opened. A menu of SwiftUI's own is a good deal of work for every row, whenever the panel changes size.
+    private func chip(_ text: String, set: Bool, late: Bool = false, menu: @escaping () -> [Choice]) -> some View {
+        Text(text).font(Theme.text(12.5, .medium)).monospacedDigit().lineLimit(1).fixedSize()
             .foregroundStyle(late ? Color(hex: "#ff9db8") : set ? .white : overChip == text ? .white : Color.mute.opacity(0.8))
             .padding(.horizontal, 7).frame(height: 23)
             .background(Color.sky.opacity(overChip == text ? 0.24 : set ? 0.12 : 0), in: .rect(cornerRadius: 7))
             .onHover { overChip = $0 ? text : overChip == text ? nil : overChip }
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.sky.opacity(set ? 0 : 0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+            .contentShape(.rect)
+            .onTapGesture(coordinateSpace: .local) { p in
+                // Right under the button, wherever in it you clicked.
+                let m = NSEvent.mouseLocation
+                ChoiceMenu.open(menu(), at: NSPoint(x: m.x - p.x, y: m.y - (23 - p.y) - 4))
+            }
+            .accessibilityElement(children: .ignore).accessibilityLabel(text).accessibilityAddTraits(.isButton)
+            .accessibilityAction { ChoiceMenu.open(menu(), at: NSEvent.mouseLocation) }
     }
+}
+
+/// A menu made at the moment it opens.
+private struct Choice {
+    var title: String, on = false, act: () -> Void = {}
+    init(_ title: String, on: Bool = false, act: @escaping () -> Void) { self.title = title; self.on = on; self.act = act }
+    static var line: Choice { Choice("-") {} }
+}
+@MainActor private final class ChoiceMenu: NSObject {
+    private let choices: [Choice]
+    private init(_ c: [Choice]) { choices = c }
+    static func open(_ choices: [Choice], at point: NSPoint) {
+        let menu = NSMenu(), me = ChoiceMenu(choices)
+        menu.autoenablesItems = false
+        for (i, c) in choices.enumerated() {
+            if c.title == "-" { menu.addItem(.separator()); continue }
+            let item = NSMenuItem(title: c.title, action: #selector(pick(_:)), keyEquivalent: "")
+            item.target = me; item.tag = i; item.state = c.on ? .on : .off
+            menu.addItem(item)
+        }
+        menu.appearance = NSAppearance(named: .darkAqua)
+        // Returns once it's closed, so `me` lives long enough.
+        withExtendedLifetime(me) { _ = menu.popUp(positioning: nil, at: point, in: nil) }
+    }
+    @objc private func pick(_ item: NSMenuItem) { choices[item.tag].act() }
 }

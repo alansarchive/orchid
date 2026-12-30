@@ -249,7 +249,7 @@ final class OrchidUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Read chapter 4"].firstMatch.exists, "a Craft task's title without its link and time")
         XCTAssertTrue(app.staticTexts["Run 5-10 min"].firstMatch.exists, "a range isn't a time")
         shot("14-craft")
-        app.menuButtons["45m"].firstMatch.exists ? app.menuButtons["45m"].firstMatch.click() : app.popUpButtons["45m"].firstMatch.exists ? app.popUpButtons["45m"].firstMatch.click() : app.staticTexts["45m"].firstMatch.click()
+        app.buttons["45m"].firstMatch.click()
         app.menuItems["30m"].firstMatch.click(); sleep(3)
         app.buttons.matching(identifier: "Mark done").element(boundBy: 1).click(); sleep(3); shot("14-craft-after")
         // Thousands of old tasks in one area open at once.
