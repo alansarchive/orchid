@@ -123,7 +123,7 @@ final class Updater {
         // The same signature every time, so the Mac goes on trusting Orchid with your calendars and its own keychain items.
         let names = (try? run("/usr/bin/security", ["find-identity", "-v", "-p", "codesigning"])) ?? ""
         if let line = names.split(separator: "\n").first(where: { $0.contains("\"Apple Development:") }), let id = line.split(separator: " ").first(where: { $0.count == 40 }) {
-            try run("/usr/bin/codesign", ["--force", "--sign", String(id), "--preserve-metadata=entitlements,identifier", app.path])
+            try run("/usr/bin/codesign", ["--force", "--sign", String(id), "--preserve-metadata=entitlements,identifier,flags", app.path])
         }
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
         let keep = folder.appendingPathComponent("previous.zip"), making = folder.appendingPathComponent("previous-new.zip")
